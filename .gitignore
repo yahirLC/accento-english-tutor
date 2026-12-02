@@ -1,0 +1,22 @@
+# Secrets — never commit API keys
+.env
+.env.*
+!.env.example
+.dev.vars
+*.key
+
+# Cloudflare Worker (phase 2)
+worker/node_modules/
+worker/.wrangler/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# Editors / OS
+.vscode/
+.idea/
+.claude/
+.DS_Store
+Thumbs.db
+desktop.ini

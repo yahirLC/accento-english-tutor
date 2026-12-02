@@ -1,0 +1,46 @@
+/**
+ * Accento — central configuration.
+ *
+ * Everything that might need to change between environments lives here,
+ * so the rest of the code never hard-codes model names, URLs or storage keys.
+ */
+export const CONFIG = Object.freeze({
+  /**
+   * Gemini model used for both the conversation and the final summary.
+   * Current stable Flash model on the free tier (see https://aistudio.google.com/docs/models).
+   * Lighter alternative if you hit rate limits: 'gemini-3.5-flash-lite'.
+   */
+  GEMINI_MODEL: 'gemini-3.8-flash',
+
+  /** Base URL of the Gemini REST API (used only in "local key" mode). */
+  GEMINI_API_BASE: 'https://generativelanguage.googleapis.com/v1beta',
+
+  /**
+   * Default Cloudflare Worker URL (phase 2). Can also be set from the
+   * settings panel at runtime, which takes precedence over this value.
+   * Example: 'https://accento-proxy.<your-subdomain>.workers.dev'
+   */
+  DEFAULT_WORKER_URL: '',
+
+  /** 'local' = API key stored in this browser · 'worker' = Cloudflare Worker proxy. */
+  DEFAULT_BACKEND: 'local',
+
+  /** Text-to-speech rates for the two speed options. */
+  SPEECH_RATES: Object.freeze({ slow: 0.75, normal: 1 }),
+
+  /** Language used for speech recognition and for picking the TTS voice. */
+  SPEECH_LANG: 'en-US',
+
+  /** Only the last N messages are sent to the model, to keep requests small. */
+  MAX_HISTORY_MESSAGES: 40,
+
+  /** How many past session summaries are kept in localStorage. */
+  MAX_SAVED_SESSIONS: 50,
+
+  /** localStorage keys. Prefixed so they never collide with other apps on localhost. */
+  STORAGE_KEYS: Object.freeze({
+    settings: 'accento.settings',
+    apiKey: 'accento.apiKey',
+    sessions: 'accento.sessions',
+  }),
+});

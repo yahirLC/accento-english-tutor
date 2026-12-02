@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Accento: practica conversaciones en inglés por voz con un tutor de IA. Para hispanohablantes de nivel A1–A2.">
+  <meta name="theme-color" content="#4f46e5">
+  <title>Accento · Tutor de inglés por voz</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎙️</text></svg>">
+  <link rel="stylesheet" href="css/styles.css">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <a class="brand" href="#" data-action="home" aria-label="Accento, ir al inicio">
+      <span class="brand__logo" aria-hidden="true">á</span>
+      <span class="brand__name">Accento</span>
+    </a>
+    <button class="icon-btn" type="button" data-action="open-settings" aria-label="Configuración">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7.43-2.53a7.8 7.8 0 0 0 0-1.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.4 7.4 0 0 0-1.68-.97l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.6.25-1.17.57-1.68.97l-2.39-.96a.5.5 0 0 0-.6.22L2.84 8.81a.5.5 0 0 0 .12.64l2.03 1.58a7.8 7.8 0 0 0 0 1.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.51.4 1.08.72 1.68.97l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.6-.25 1.17-.57 1.68-.97l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58Z"/></svg>
+    </button>
+  </header>
+
+  <div class="banner" id="speech-banner" role="status" hidden>
+    Tu navegador no reconoce voz. Puedes escribir tus respuestas. Para hablar, usa <strong>Chrome</strong> o <strong>Edge</strong>.
+  </div>
+
+  <main>
+    <!-- Home: scenario picker -->
+    <section class="view view--home" id="view-home" aria-labelledby="home-title">
+      <div class="hero">
+        <h1 id="home-title">Practica inglés hablando</h1>
+        <p>Elige una situación, presiona el micrófono y conversa en inglés. Al terminar recibirás tus correcciones.</p>
+      </div>
+      <ul class="scenario-list" id="scenario-list"></ul>
+    </section>
+
+    <!-- Chat -->
+    <section class="view view--chat" id="view-chat" aria-labelledby="chat-title" hidden>
+      <div class="chat-bar">
+        <button class="icon-btn" type="button" data-action="home" aria-label="Volver a los escenarios">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z"/></svg>
+        </button>
+        <div class="chat-bar__title">
+          <h2 id="chat-title"></h2>
+          <p id="chat-subtitle"></p>
+        </div>
+        <button class="pill" type="button" id="speed-toggle" aria-pressed="false" title="Velocidad de la voz">🐢 Lenta</button>
+        <button class="btn btn--small" type="button" data-action="finish">Terminar</button>
+      </div>
+
+      <ol class="messages" id="messages" role="log" aria-live="polite" aria-label="Conversación"></ol>
+
+      <div class="composer" id="composer" data-state="idle">
+        <p class="composer__status" id="status" aria-live="polite">Toca el micrófono para hablar</p>
+        <div class="composer__controls">
+          <button class="round-btn" type="button" data-action="help" aria-label="Pedir ayuda en español" title="Pedir ayuda">
+            <span aria-hidden="true">🆘</span><small>Ayuda</small>
+          </button>
+          <button class="mic-btn" type="button" id="mic-btn" aria-label="Hablar">
+            <svg class="mic-btn__icon mic-btn__icon--mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
+            <svg class="mic-btn__icon mic-btn__icon--stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>
+            <span class="mic-btn__dots" aria-hidden="true"><i></i><i></i><i></i></span>
+            <svg class="mic-btn__icon mic-btn__icon--speaker" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l5 5V5L7 10H3Zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4ZM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6Z"/></svg>
+          </button>
+          <button class="round-btn" type="button" data-action="toggle-keyboard" aria-label="Escribir en lugar de hablar" title="Escribir">
+            <span aria-hidden="true">⌨️</span><small>Escribir</small>
+          </button>
+        </div>
+        <form class="text-form" id="text-form" hidden>
+          <label class="visually-hidden" for="text-input">Escribe tu mensaje en inglés</label>
+          <input id="text-input" type="text" autocomplete="off" autocapitalize="sentences" placeholder="Escribe en inglés…" maxlength="500">
+          <button class="btn" type="submit">Enviar</button>
+        </form>
+      </div>
+    </section>
+
+    <!-- Summary -->
+    <section class="view view--summary" id="view-summary" aria-labelledby="summary-title" hidden>
+      <h1 id="summary-title">Tu resumen</h1>
+      <div id="summary-content" aria-live="polite"></div>
+      <div class="summary-actions">
+        <button class="btn" type="button" data-action="restart">Practicar de nuevo</button>
+        <button class="btn btn--ghost" type="button" data-action="home">Elegir otro escenario</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- Settings -->
+  <dialog class="dialog" id="settings-dialog" aria-labelledby="settings-title">
+    <form method="dialog" id="settings-form">
+      <h2 id="settings-title">Configuración</h2>
+      <p class="dialog__notice" id="settings-notice" hidden></p>
+
+      <fieldset>
+        <legend>Conexión con la IA</legend>
+        <label class="radio"><input type="radio" name="backend" value="local"> Mi propia API key (local)</label>
+        <label class="radio"><input type="radio" name="backend" value="worker"> Usar el servidor (Worker)</label>
+      </fieldset>
+
+      <div class="field" data-backend="local">
+        <label for="api-key">API key de Google Gemini</label>
+        <input id="api-key" name="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder="AIza…">
+        <small>Se guarda solo en este navegador. Consíguela gratis en <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">Google AI Studio</a>.</small>
+      </div>
+
+      <div class="field" data-backend="worker">
+        <label for="worker-url">URL del Worker</label>
+        <input id="worker-url" name="workerUrl" type="url" placeholder="https://accento-proxy.tu-usuario.workers.dev">
+      </div>
+
+      <fieldset>
+        <legend>Velocidad de la voz</legend>
+        <label class="radio"><input type="radio" name="speed" value="slow"> Lenta</label>
+        <label class="radio"><input type="radio" name="speed" value="normal"> Normal</label>
+      </fieldset>
+
+      <div class="dialog__actions">
+        <button class="btn btn--ghost" type="button" data-action="close-settings">Cancelar</button>
+        <button class="btn" type="submit" value="save">Guardar</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div class="toast" id="toast" role="alert" hidden></div>
+</body>
+</html>
