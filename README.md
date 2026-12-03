@@ -92,6 +92,7 @@ Everything configurable lives in [`js/config.js`](js/config.js):
 | `GEMINI_FALLBACK_MODELS` | Lighter free-tier models tried in order when the main one is overloaded (HTTP 503). |
 | `GEMINI_RETRIES` | Retries on the same model for temporary errors (default 0: switch models right away to save quota). |
 | `GEMINI_FALLBACK_STICKY_MS` | After a fallback works, keep using it this long before trying the main model again (default 10 min). |
+| `GEMINI_THINKING_LEVELS` | Thinking level per model (`low` / `minimal`). Lower = faster replies and fewer tokens. |
 | `MAX_HISTORY_MESSAGES` | How many recent messages are sent to the model (default 16). |
 | `DEFAULT_BACKEND` | `'local'` (API key in the browser) or `'worker'` (Cloudflare proxy). |
 | `DEFAULT_WORKER_URL` | Worker URL used when no URL is set in the settings panel. |

@@ -100,10 +100,11 @@ async function send(body) {
 
   let lastError;
   for (const url of urls) {
+    const model = backend === 'worker' ? null : modelFromUrl(url);
     for (let attempt = 0; attempt <= CONFIG.GEMINI_RETRIES; attempt++) {
       if (attempt > 0) await sleep(CONFIG.GEMINI_RETRY_DELAY_MS * attempt);
       try {
-        const data = await post(url, headers, body);
+        const data = await postWithThinking(url, headers, body, model);
         rememberWorkingModel(url);
         return data;
       } catch (err) {
@@ -111,11 +112,57 @@ async function send(body) {
         // A fallback model that doesn't exist (anymore) is skipped like an overloaded one.
         if (err.code === 'MODEL_NOT_FOUND' && url !== urls[0]) break;
         if (!isTemporary(err)) throw err;
-        console.warn(`[gemini] ${err.code} on ${modelFromUrl(url)} (attempt ${attempt + 1})`);
+        console.warn(`[gemini] ${err.code} on ${model || url} (attempt ${attempt + 1})`);
       }
     }
   }
   throw lastError;
+}
+
+/* ---------- Thinking level & timing ---------- */
+
+/** Models that rejected thinkingConfig: from then on they're called without it. */
+const thinkingUnsupported = new Set();
+
+/** Adds the model's thinking level (if any) to the request body. */
+function withThinking(body, model) {
+  const level = model && !thinkingUnsupported.has(model) ? CONFIG.GEMINI_THINKING_LEVELS[model] : null;
+  if (!level) return body;
+  return { ...body, generationConfig: { ...body.generationConfig, thinkingConfig: { thinkingLevel: level } } };
+}
+
+/**
+ * Posts with the configured thinking level. If Gemini rejects the thinking
+ * setting (HTTP 400 mentioning "thinking"), retries once without it, so a
+ * config mistake or API change never breaks the conversation.
+ */
+async function postWithThinking(url, headers, body, model) {
+  const request = withThinking(body, model);
+  const started = performance.now();
+  try {
+    const data = await post(url, headers, request);
+    logUsage(model, started, data, request);
+    return data;
+  } catch (err) {
+    if (request === body || err.code !== 'BAD_REQUEST' || !/thinking/i.test(err.message)) throw err;
+    console.warn(`[gemini] ${model} rejected thinkingConfig; using its default from now on.`, err.message);
+    thinkingUnsupported.add(model);
+    const retryStarted = performance.now();
+    const data = await post(url, headers, body);
+    logUsage(model, retryStarted, data, body);
+    return data;
+  }
+}
+
+/** Console line per request: model, time and tokens (handy to tune speed and quota). */
+function logUsage(model, started, data, request) {
+  const ms = Math.round(performance.now() - started);
+  const u = data?.usageMetadata || {};
+  const level = request.generationConfig?.thinkingConfig?.thinkingLevel || 'default';
+  console.info(
+    `[gemini] ${model || 'worker'} · ${ms} ms · thinking ${level} · tokens in ${u.promptTokenCount ?? '?'}`
+    + ` / out ${u.candidatesTokenCount ?? '?'} / thoughts ${u.thoughtsTokenCount ?? 0}`,
+  );
 }
 
 /* ---------- Sticky fallback ---------- */

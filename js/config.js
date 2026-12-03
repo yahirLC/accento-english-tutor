@@ -24,6 +24,18 @@ export const CONFIG = Object.freeze({
    * the free-tier request limits, so retrying an overloaded model wastes quota.
    */
   GEMINI_RETRIES: 0,
+
+  /**
+   * How much each model "thinks" before answering (generationConfig.thinkingConfig.thinkingLevel).
+   * Lower = faster replies and fewer output tokens. Short A1–A2 replies don't need deep reasoning.
+   * gemini-3.8-flash defaults to "medium" and doesn't accept "minimal"; flash-lite defaults to "minimal".
+   * Models not listed here use their default.
+   */
+  GEMINI_THINKING_LEVELS: Object.freeze({
+    'gemini-3.8-flash': 'low',
+    'gemini-3.6-flash': 'low',
+    'gemini-3.5-flash-lite': 'minimal',
+  }),
   GEMINI_RETRY_DELAY_MS: 1200,
 
   /** After falling back, keep using the fallback model this long before trying the main one again. */
