@@ -112,6 +112,8 @@ const state = {
   lastSaid: '',
   /** Resends the last message after a failed send (tap on your line). */
   retry: null,
+  /** Resolves when the reply being streamed has fully arrived. */
+  pendingReply: null,
   /** 'categories' (browse all) or 'subtopics' (active category). */
   panelView: 'subtopics',
   hintTimer: null,
@@ -130,7 +132,7 @@ const ERROR_MESSAGES = {
   NO_WORKER: 'Falta la URL del Worker. Agrégala en Ajustes.',
   INVALID_KEY: 'La API key no es válida o no tiene permiso. Revísala en Ajustes.',
   RATE_LIMIT: 'Llegaste al límite de uso gratuito por ahora. Espera un minuto e inténtalo otra vez.',
-  MODEL_NOT_FOUND: 'El modelo de IA configurado no está disponible. Revisa GEMINI_MODEL en js/config.js.',
+  MODEL_NOT_FOUND: 'El modelo de IA configurado no está disponible. Revisa GEMINI_CHAT_MODEL y GEMINI_SUMMARY_MODEL en js/config.js.',
   NETWORK: 'No hay conexión. Revisa tu internet e inténtalo otra vez.',
   OVERLOADED: 'Gemini está muy ocupado en este momento. Espera unos segundos y toca tu frase para reintentar.',
   SERVER: 'El servicio de IA tuvo un problema. Inténtalo otra vez en un momento.',
@@ -386,7 +388,21 @@ function startConversation({ delay = 0 } = {}) {
 async function sendStudentMessage(text, { hidden = false, via = 'button' } = {}) {
   text = text.trim();
   if (!text || !state.started || state.mic === 'thinking') return;
+  // Kiko may already be speaking while the end of his reply streams in: wait for it.
+  if (state.pendingReply) await state.pendingReply;
+  if (!state.started || state.mic === 'thinking') return;
 
+  let finished;
+  state.pendingReply = new Promise((resolve) => { finished = resolve; });
+  try {
+    await requestReply(text, { hidden, via });
+  } finally {
+    state.pendingReply = null;
+    finished();
+  }
+}
+
+async function requestReply(text, { hidden, via }) {
   const conversationId = state.conversationId;
   // A clear "yes" to Kiko's invitation enters the category even if the AI forgets to.
   const accepted = hidden ? null : acceptedFrom(text);
@@ -399,14 +415,39 @@ async function sendStudentMessage(text, { hidden = false, via = 'button' } = {})
   if (!hidden) showYouSaid(text);
 
   setMic('thinking');
-  try {
-    const reply = await tutorReply(buildSystemPrompt(promptContext()), state.messages);
-    if (conversationId !== state.conversationId) return; // conversation was reset or finished
+  /** Kiko's line, shown and spoken as soon as it streams in (the rest of the reply comes later). */
+  let early = null;
+  const onSay = (say) => {
+    if (conversationId !== state.conversationId) return;
+    early = { say, say_es: '', suggested_reply: '', help_es: '', suggest_category: '', enter_category: '', enter_subtopic: '', exit_topic: false };
     setMic('idle');
+    renderBubble(early);
+    speakReply(early);
+  };
+
+  try {
+    const reply = await tutorReply(buildSystemPrompt(promptContext()), state.messages, { onSay });
+    if (conversationId !== state.conversationId) return; // conversation was reset or finished
     applyTopicChanges(reply, accepted);
-    showTutorTurn(reply);
+    if (early && early.say === reply.say) {
+      // Already on screen and being spoken: fill in the translation, suggestion and help.
+      Object.assign(early, reply);
+      state.messages.push({ role: 'tutor', reply: early });
+      dom.bubbleHelp.textContent = early.help_es;
+      dom.bubbleHelp.hidden = !early.help_es;
+      if (state.mic === 'idle' && !state.hintTimer && state.bubbleReply === early) scheduleHint();
+    } else {
+      setMic('idle');
+      showTutorTurn(reply);
+    }
   } catch (err) {
     if (conversationId !== state.conversationId) return;
+    if (early) {
+      // The stream broke after Kiko's line arrived: keep the conversation going with it.
+      console.warn('[accento] reply stream ended early; keeping the line already spoken', err);
+      state.messages.push({ role: 'tutor', reply: early });
+      return;
+    }
     setMic('idle');
     // Take the message out of the history and let the student resend it.
     const index = state.messages.lastIndexOf(message);

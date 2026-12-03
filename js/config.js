@@ -6,17 +6,27 @@
  */
 export const CONFIG = Object.freeze({
   /**
-   * Gemini model used for both the conversation and the final summary.
-   * Current stable Flash model on the free tier (see https://aistudio.google.com/docs/models).
-   * Lighter alternative if you hit rate limits: 'gemini-3.5-flash-lite'.
+   * Gemini model for the conversation. Kiko's turns are short, so speed matters
+   * more than depth: Flash-Lite with minimal thinking answers fastest.
+   * For smarter (but slower) replies use 'gemini-3.8-flash'.
+   * Models: https://aistudio.google.com/docs/models (all of these are on the free tier).
    */
-  GEMINI_MODEL: 'gemini-3.8-flash',
+  GEMINI_CHAT_MODEL: 'gemini-3.5-flash-lite',
+
+  /** Gemini model for the end-of-session summary, where quality matters more than speed. */
+  GEMINI_SUMMARY_MODEL: 'gemini-3.8-flash',
 
   /**
    * Models tried, in order, when the main one is overloaded (HTTP 503) or failing.
-   * All are on the free tier.
+   * The request's own main model is skipped from this list.
    */
-  GEMINI_FALLBACK_MODELS: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'],
+  GEMINI_FALLBACK_MODELS: ['gemini-3.5-flash-lite', 'gemini-3.6-flash', 'gemini-3.8-flash'],
+
+  /**
+   * Stream the conversation reply (local key mode): Kiko starts speaking as soon
+   * as his sentence arrives, while the translation and suggestion are still coming.
+   */
+  GEMINI_STREAM: true,
 
   /**
    * Retries on the same model for temporary errors (503/500) before moving to
@@ -74,10 +84,11 @@ export const CONFIG = Object.freeze({
 
   /**
    * Speech recognition stops after this much silence once the student has
-   * started talking. Beginners pause to think, so it's generous.
-   * The student can always tap "Terminar" to send sooner.
+   * started talking. Beginners pause to think, so it can't be too short, but every
+   * millisecond here is added to Kiko's response time.
+   * The student can always tap the (red) mic button to send sooner.
    */
-  SPEECH_SILENCE_MS: 2500,
+  SPEECH_SILENCE_MS: 1800,
 
   /** Hard limit for one spoken message. */
   SPEECH_MAX_MS: 60000,

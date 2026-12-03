@@ -94,7 +94,9 @@ Everything configurable lives in [`js/config.js`](js/config.js):
 
 | Constant | Purpose |
 |---|---|
-| `GEMINI_MODEL` | Gemini model ID. Defaults to the current free-tier Flash model. Change it here if Google releases a new one. |
+| `GEMINI_CHAT_MODEL` | Model for the conversation. Defaults to Flash-Lite, the fastest free-tier model. |
+| `GEMINI_SUMMARY_MODEL` | Model for the end-of-session summary. Defaults to Flash, where quality matters more than speed. |
+| `GEMINI_STREAM` | Streams the conversation reply so Kiko starts speaking before the translation and suggestion finish. |
 | `GEMINI_FALLBACK_MODELS` | Lighter free-tier models tried in order when the main one is overloaded (HTTP 503). |
 | `GEMINI_RETRIES` | Retries on the same model for temporary errors (default 0: switch models right away to save quota). |
 | `GEMINI_FALLBACK_STICKY_MS` | After a fallback works, keep using it this long before trying the main model again (default 10 min). |

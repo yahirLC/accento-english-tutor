@@ -79,12 +79,18 @@ const isTemporary = (err) => err.code === 'OVERLOADED' || err.code === 'SERVER';
 
 /**
  * Sends a generateContent body and returns Gemini's raw JSON response.
- * On temporary errors it retries, then falls back to lighter models
+ * On temporary errors it retries, then falls back to other models
  * (local mode only: in Worker mode the Worker chooses the model).
+ * @param {object} body
+ * @param {{ primary: string, onText?: (textSoFar: string) => void }} options
+ *   primary: main model for this request
+ *   onText:  if set (and streaming is on), the reply is streamed and this is
+ *            called with the accumulated text as it arrives
  */
-async function send(body) {
+async function send(body, { primary, onText }) {
   const { backend, workerUrl } = loadSettings();
   const headers = { 'Content-Type': 'application/json' };
+  const stream = Boolean(onText) && CONFIG.GEMINI_STREAM && backend !== 'worker';
   let urls;
 
   if (backend === 'worker') {
@@ -94,8 +100,9 @@ async function send(body) {
     const key = getApiKey();
     if (!key) throw new AIError('NO_KEY');
     headers['x-goog-api-key'] = key; // header, never in the URL
-    urls = modelOrder().map((model) =>
-      `${CONFIG.GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`);
+    const method = stream ? 'streamGenerateContent?alt=sse' : 'generateContent';
+    urls = modelOrder(primary).map((model) =>
+      `${CONFIG.GEMINI_API_BASE}/models/${encodeURIComponent(model)}:${method}`);
   }
 
   let lastError;
@@ -104,8 +111,8 @@ async function send(body) {
     for (let attempt = 0; attempt <= CONFIG.GEMINI_RETRIES; attempt++) {
       if (attempt > 0) await sleep(CONFIG.GEMINI_RETRY_DELAY_MS * attempt);
       try {
-        const data = await postWithThinking(url, headers, body, model);
-        rememberWorkingModel(url);
+        const data = await postWithThinking(url, headers, body, model, stream ? onText : null);
+        if (model) rememberWorkingModel(primary, model);
         return data;
       } catch (err) {
         lastError = err;
@@ -136,68 +143,73 @@ function withThinking(body, model) {
  * setting (HTTP 400 mentioning "thinking"), retries once without it, so a
  * config mistake or API change never breaks the conversation.
  */
-async function postWithThinking(url, headers, body, model) {
+async function postWithThinking(url, headers, body, model, onText) {
   const request = withThinking(body, model);
-  const started = performance.now();
+  const timing = { started: performance.now(), firstText: null };
+  const track = onText && ((text) => { timing.firstText ??= performance.now(); onText(text); });
   try {
-    const data = await post(url, headers, request);
-    logUsage(model, started, data, request);
+    const data = await post(url, headers, request, track);
+    logUsage(model, timing, data, request);
     return data;
   } catch (err) {
     if (request === body || err.code !== 'BAD_REQUEST' || !/thinking/i.test(err.message)) throw err;
     console.warn(`[gemini] ${model} rejected thinkingConfig; using its default from now on.`, err.message);
     thinkingUnsupported.add(model);
-    const retryStarted = performance.now();
-    const data = await post(url, headers, body);
-    logUsage(model, retryStarted, data, body);
+    timing.started = performance.now();
+    const data = await post(url, headers, body, track);
+    logUsage(model, timing, data, body);
     return data;
   }
 }
 
 /** Console line per request: model, time and tokens (handy to tune speed and quota). */
-function logUsage(model, started, data, request) {
+function logUsage(model, { started, firstText }, data, request) {
   const ms = Math.round(performance.now() - started);
+  const first = firstText ? ` (first text at ${Math.round(firstText - started)} ms)` : '';
   const u = data?.usageMetadata || {};
   const level = request.generationConfig?.thinkingConfig?.thinkingLevel || 'default';
   console.info(
-    `[gemini] ${model || 'worker'} · ${ms} ms · thinking ${level} · tokens in ${u.promptTokenCount ?? '?'}`
+    `[gemini] ${model || 'worker'} · ${ms} ms${first} · thinking ${level} · tokens in ${u.promptTokenCount ?? '?'}`
     + ` / out ${u.candidatesTokenCount ?? '?'} / thoughts ${u.thoughtsTokenCount ?? 0}`,
   );
 }
 
 /* ---------- Sticky fallback ---------- */
 
-// When the main model is overloaded, the fallback that worked is used first
+// When a main model is overloaded, the fallback that worked is used first
 // for a while, so each message doesn't spend a request on the busy model.
-let stickyModel = null;
-let stickyUntil = 0;
+/** @type {Map<string, { model: string, until: number }>} main model → fallback in use */
+const sticky = new Map();
 
 const modelFromUrl = (url) => decodeURIComponent(url.split('/models/')[1]?.split(':')[0] || url);
 
-function modelOrder() {
-  const all = [CONFIG.GEMINI_MODEL, ...CONFIG.GEMINI_FALLBACK_MODELS];
-  if (!stickyModel || Date.now() > stickyUntil) return all;
-  return [stickyModel, ...all.filter((m) => m !== stickyModel)];
+function modelOrder(primary) {
+  const all = [primary, ...CONFIG.GEMINI_FALLBACK_MODELS.filter((m) => m !== primary)];
+  const fallback = sticky.get(primary);
+  if (!fallback || Date.now() > fallback.until) return all;
+  return [fallback.model, ...all.filter((m) => m !== fallback.model)];
 }
 
-function rememberWorkingModel(url) {
-  const model = modelFromUrl(url);
-  if (model === CONFIG.GEMINI_MODEL) {
-    stickyModel = null;
-  } else if (model !== stickyModel || Date.now() > stickyUntil) {
-    stickyModel = model;
-    stickyUntil = Date.now() + CONFIG.GEMINI_FALLBACK_STICKY_MS;
-    console.info(`[gemini] using ${model} for the next ${CONFIG.GEMINI_FALLBACK_STICKY_MS / 60000} min`);
+function rememberWorkingModel(primary, model) {
+  if (model === primary) {
+    sticky.delete(primary);
+    return;
   }
+  const current = sticky.get(primary);
+  if (current?.model === model && Date.now() <= current.until) return;
+  sticky.set(primary, { model, until: Date.now() + CONFIG.GEMINI_FALLBACK_STICKY_MS });
+  console.info(`[gemini] ${primary} is busy: using ${model} for the next ${CONFIG.GEMINI_FALLBACK_STICKY_MS / 60000} min`);
 }
 
-async function post(url, headers, body) {
+async function post(url, headers, body, onText) {
   let res;
   try {
     res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
   } catch (err) {
     throw new AIError('NETWORK', err.message);
   }
+
+  if (res.ok && onText && res.body) return readStream(res, onText);
 
   let data = null;
   try {
@@ -208,6 +220,66 @@ async function post(url, headers, body) {
 
   if (!res.ok) throw classifyHttpError(res.status, data);
   return data;
+}
+
+/**
+ * Reads a streamGenerateContent (?alt=sse) response. Each "data:" line is a
+ * partial generateContent response; their text parts are joined. Returns one
+ * response object shaped like a normal generateContent result, so the rest of
+ * the code doesn't care whether it was streamed.
+ */
+async function readStream(res, onText) {
+  const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = '';
+  let text = '';
+  let last = null;
+  let feedback;
+
+  const handleLine = (line) => {
+    line = line.trim();
+    if (!line.startsWith('data:')) return;
+    let chunk;
+    try {
+      chunk = JSON.parse(line.slice(5));
+    } catch {
+      return;
+    }
+    if (chunk.error) throw classifyHttpError(chunk.error.code || 500, chunk);
+    last = chunk;
+    feedback = chunk.promptFeedback || feedback;
+    const piece = (chunk.candidates?.[0]?.content?.parts || [])
+      .filter((p) => typeof p.text === 'string' && !p.thought)
+      .map((p) => p.text)
+      .join('');
+    if (piece) {
+      text += piece;
+      onText(text);
+    }
+  };
+
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += value;
+      let newline;
+      while ((newline = buffer.indexOf('\n')) >= 0) {
+        handleLine(buffer.slice(0, newline));
+        buffer = buffer.slice(newline + 1);
+      }
+    }
+    handleLine(buffer);
+  } catch (err) {
+    if (err instanceof AIError) throw err;
+    throw new AIError('NETWORK', err.message);
+  }
+
+  const candidate = last?.candidates?.[0];
+  return {
+    ...last,
+    promptFeedback: feedback,
+    candidates: candidate || text ? [{ ...candidate, content: { parts: [{ text }] } }] : [],
+  };
 }
 
 function classifyHttpError(status, data) {
@@ -284,17 +356,42 @@ export function normalizeReply(json) {
 }
 
 /**
+ * Pulls the finished "say" value out of a partial JSON reply, or '' if it hasn't
+ * fully arrived yet. ("say" is the first property in the schema, so it comes first.)
+ */
+export function extractSay(partialJson) {
+  const match = /"say"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(partialJson);
+  if (!match) return '';
+  try {
+    return JSON.parse(`"${match[1]}"`).trim();
+  } catch {
+    return '';
+  }
+}
+
+/**
  * Gets the mascot's next turn.
  * @param {string} systemPrompt prompt for the current mode (see prompts.js)
  * @param {Message[]} messages full conversation so far (ends with the student's message)
+ * @param {{ onSay?: (say: string) => void }} [options]
+ *   onSay: called once, as soon as Kiko's sentence has streamed in (before the rest of the JSON)
  * @returns {Promise<TutorReply>}
  */
-export async function tutorReply(systemPrompt, messages) {
+export async function tutorReply(systemPrompt, messages, { onSay } = {}) {
+  let said = false;
+  const onText = onSay && ((text) => {
+    if (said) return;
+    const say = extractSay(text);
+    if (say) {
+      said = true;
+      onSay(say);
+    }
+  });
   const data = await send({
     systemInstruction: { parts: [{ text: systemPrompt }] },
     contents: toGeminiContents(messages),
     generationConfig: jsonConfig(CHAT_SCHEMA),
-  });
+  }, { primary: CONFIG.GEMINI_CHAT_MODEL, onText });
   return normalizeReply(parseJsonResponse(data));
 }
 
@@ -325,7 +422,7 @@ export async function summarize(topicsLabel, messages) {
     systemInstruction: { parts: [{ text: SUMMARY_PROMPT }] },
     contents: [{ role: 'user', parts: [{ text: transcript(topicsLabel, messages) }] }],
     generationConfig: jsonConfig(SUMMARY_SCHEMA),
-  });
+  }, { primary: CONFIG.GEMINI_SUMMARY_MODEL });
   return validateSummary(parseJsonResponse(data));
 }
 
