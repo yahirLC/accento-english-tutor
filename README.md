@@ -18,7 +18,8 @@ things, and a message of encouragement.
 
 - **A minimal, mascot-first screen.** The app opens on a close-up of Kiko sleeping; the camera pulls in and
   only a mic button and a keyboard button fade in. The first tap wakes Kiko up, the camera pulls back and the
-  Accento logo fades in. Only the last line Kiko said and the last line you said are on screen, no chat log.
+  Accento logo fades in, and Kiko says a random funny just-woke-up line that teaches a new word
+  (12 lines in `js/prompts.js`, never the same twice in a row). Only the last line Kiko said and the last line you said are on screen, no chat log.
 - **One menu** in the bottom-left corner: help, slow/normal voice, topics, back to free chat, finish and see
   the summary, and settings.
 - **Kiko, an animated SVG mascot** with moods for sleeping, idle, listening, thinking, speaking and happy.

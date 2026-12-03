@@ -104,5 +104,6 @@ export const CONFIG = Object.freeze({
     settings: 'accento.settings',
     apiKey: 'accento.apiKey',
     sessions: 'accento.sessions',
+    lastWakeUp: 'accento.lastWakeUp',
   }),
 });

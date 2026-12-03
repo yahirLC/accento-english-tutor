@@ -14,14 +14,16 @@
  */
 import { CONFIG } from './config.js';
 import { CATEGORIES, getCategory, getSubtopic } from './curriculum.js';
-import { GREETING, EXIT_LINE, buildSystemPrompt } from './prompts.js';
+import { GREETING, WAKE_UP_LINES, EXIT_LINE, buildSystemPrompt } from './prompts.js';
 import {
   listen, stopListening, isRecognitionSupported, SpeechError,
   speak, stopSpeaking, wordRanges,
 } from './speech.js';
 import { tutorReply, summarize, AIError } from './gemini.js';
 import { createMascot } from './mascot.js';
-import { loadSettings, saveSettings, getApiKey, setApiKey, saveSession } from './storage.js';
+import {
+  loadSettings, saveSettings, getApiKey, setApiKey, saveSession, getLastWakeUp, setLastWakeUp,
+} from './storage.js';
 
 /* ---------- DOM ---------- */
 
@@ -317,9 +319,20 @@ function wakeUp(mode) {
   state.settings = saveSettings({ inputMode: mode });
   dom.scene.dataset.phase = 'awake';
   document.body.classList.remove('is-asleep');
-  startConversation({ delay: 700 });
+  startConversation({ delay: 700, greeting: randomWakeUpLine() });
   mascot.celebrate(900);
   if (mode === 'text') dom.textInput.focus();
+}
+
+/** A funny just-woke-up line, never the same as last time. */
+function randomWakeUpLine() {
+  const last = getLastWakeUp();
+  let index;
+  do {
+    index = Math.floor(Math.random() * WAKE_UP_LINES.length);
+  } while (WAKE_UP_LINES.length > 1 && index === last);
+  setLastWakeUp(index);
+  return WAKE_UP_LINES[index];
 }
 
 /* ---------- Conversation ---------- */
@@ -345,7 +358,11 @@ function showTutorTurn(reply) {
   speakReply(reply);
 }
 
-function startConversation({ delay = 0 } = {}) {
+/**
+ * @param {{ delay?: number, greeting?: object }} [options]
+ *   greeting: Kiko's first line (a random wake-up line when he's just been woken up)
+ */
+function startConversation({ delay = 0, greeting = GREETING } = {}) {
   resetConversation();
   state.started = true;
   dom.summary.hidden = true;
@@ -372,8 +389,8 @@ function startConversation({ delay = 0 } = {}) {
       }
       return;
     }
-    // The greeting is fixed: no API call needed to start.
-    showTutorTurn(GREETING);
+    // The greeting is written in advance: no API call needed to start.
+    showTutorTurn(greeting);
   }, delay);
 }
 

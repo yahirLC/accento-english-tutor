@@ -92,6 +92,56 @@ export const GREETING = Object.freeze({
   exit_topic: false,
 });
 
+/**
+ * What Kiko says when the student wakes him up: a funny just-woke-up line,
+ * then a hello and an easy question. Each one teaches a useful word, shown
+ * under the bubble right away. One is picked at random (never the same twice in a row).
+ */
+const wakeUp = (say, say_es, word, suggested_reply = "I'm fine, thanks! And you?") => Object.freeze({
+  say, say_es, suggested_reply,
+  help_es: `Palabra nueva: ${word}`,
+  suggest_category: '', enter_category: '', enter_subtopic: '', exit_topic: false,
+});
+
+export const WAKE_UP_LINES = Object.freeze([
+  wakeUp(`Yaaawn... Five more minutes, please! Oh, hi! I'm ${NAME}. How are you today?`,
+    `Aaaah (bostezo)... ¡Cinco minutos más, por favor! Ah, ¡hola! Soy ${NAME}. ¿Cómo estás hoy?`,
+    'yawn = bostezar · five more minutes = cinco minutos más'),
+  wakeUp(`Whoa, is it morning already? My horns are a mess! Hi, I'm ${NAME}. How are you?`,
+    `¿Qué? ¿Ya es de mañana? ¡Mis cuernos son un desastre! Hola, soy ${NAME}. ¿Cómo estás?`,
+    'already = ya · a mess = un desastre'),
+  wakeUp(`Oops, I fell asleep on my sandwich! Hi, I'm ${NAME}. Are you hungry?`,
+    `¡Ups, me quedé dormido sobre mi sándwich! Hola, soy ${NAME}. ¿Tienes hambre?`,
+    'fall asleep (fell asleep) = quedarse dormido', "Yes, I'm hungry!"),
+  wakeUp(`Mmm... I was dreaming about a giant pizza. Hi! I'm ${NAME}. What's your favorite food?`,
+    `Mmm... estaba soñando con una pizza gigante. ¡Hola! Soy ${NAME}. ¿Cuál es tu comida favorita?`,
+    'dream about = soñar con · giant = gigante', 'My favorite food is tacos.'),
+  wakeUp(`Who turned on the lights? My eyes are so sleepy! Hi, I'm ${NAME}. How are you?`,
+    `¿Quién prendió las luces? ¡Mis ojos tienen mucho sueño! Hola, soy ${NAME}. ¿Cómo estás?`,
+    'turn on = prender · sleepy = con sueño'),
+  wakeUp(`I'm awake! I'm awake! Okay... almost awake. Hi, I'm ${NAME}. How are you today?`,
+    `¡Estoy despierto! ¡Estoy despierto! Bueno... casi despierto. Hola, soy ${NAME}. ¿Cómo estás hoy?`,
+    'awake = despierto · almost = casi'),
+  wakeUp(`Did I snore? Please say no! Hi, I'm ${NAME}. How was your day?`,
+    `¿Ronqué? ¡Por favor di que no! Hola, soy ${NAME}. ¿Cómo estuvo tu día?`,
+    'snore = roncar', 'My day was good, thanks!'),
+  wakeUp(`I need coffee. Or a big hug! Hi, I'm ${NAME}. How are you?`,
+    `Necesito café. ¡O un abrazo grande! Hola, soy ${NAME}. ¿Cómo estás?`,
+    'need = necesitar · hug = abrazo'),
+  wakeUp(`Good morning! Or good night? I'm so confused! Hi, I'm ${NAME}. How are you?`,
+    `¡Buenos días! ¿O buenas noches? ¡Estoy muy confundido! Hola, soy ${NAME}. ¿Cómo estás?`,
+    'confused = confundido'),
+  wakeUp(`Is this my bed or a cloud? It's so soft! Hi, I'm ${NAME}. How are you feeling?`,
+    `¿Esta es mi cama o una nube? ¡Es tan suave! Hola, soy ${NAME}. ¿Cómo te sientes?`,
+    'cloud = nube · soft = suave', "I'm feeling good, thanks!"),
+  wakeUp(`Wait, where is my other sock? Oh, I don't wear socks! Hi, I'm ${NAME}. How are you?`,
+    `Espera, ¿dónde está mi otro calcetín? ¡Ah, yo no uso calcetines! Hola, soy ${NAME}. ¿Cómo estás?`,
+    'sock = calcetín · wear = usar (ropa)'),
+  wakeUp(`I had a funny dream. A cat was my teacher! Hi, I'm ${NAME}. Do you have a pet?`,
+    `Tuve un sueño chistoso. ¡Un gato era mi maestro! Hola, soy ${NAME}. ¿Tienes una mascota?`,
+    'dream = sueño · pet = mascota', 'Yes, I have a dog.'),
+]);
+
 /** Spoken when the student leaves a topic with the "exit" button. */
 export const EXIT_LINE = Object.freeze({
   say: "Okay! Let's just chat. What else is new with you?",

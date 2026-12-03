@@ -65,6 +65,16 @@ export function setApiKey(key) {
   else localStorage.removeItem(STORAGE_KEYS.apiKey);
 }
 
+/* ---------- Last wake-up line (so it doesn't repeat) ---------- */
+
+export function getLastWakeUp() {
+  return readJSON(STORAGE_KEYS.lastWakeUp, -1);
+}
+
+export function setLastWakeUp(index) {
+  writeJSON(STORAGE_KEYS.lastWakeUp, index);
+}
+
 /* ---------- Session summaries ---------- */
 
 /**
