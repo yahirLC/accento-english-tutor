@@ -15,7 +15,7 @@ import { SUMMARY_PROMPT } from './prompts.js';
 
 /**
  * Error codes the UI knows how to explain to the student.
- * NO_KEY · NO_WORKER · INVALID_KEY · RATE_LIMIT · MODEL_NOT_FOUND · NETWORK · SERVER · BLOCKED · BAD_RESPONSE
+ * NO_KEY · NO_WORKER · INVALID_KEY · RATE_LIMIT · MODEL_NOT_FOUND · NETWORK · SERVER · BAD_REQUEST · BLOCKED · BAD_RESPONSE
  */
 export class AIError extends Error {
   constructor(code, message, details) {
@@ -30,58 +30,45 @@ export class AIError extends Error {
 
 const REPLY_STRING_FIELDS = ['say', 'say_es', 'suggested_reply', 'help_es', 'suggest_category', 'enter_category', 'enter_subtopic'];
 
+// Standard JSON Schema (lowercase types), sent as generationConfig.responseJsonSchema.
+
+/** Object schema where every listed property is a string and required. */
+const stringObject = (...fields) => ({
+  type: 'object',
+  properties: Object.fromEntries(fields.map((f) => [f, { type: 'string' }])),
+  required: fields,
+});
+
 const CHAT_SCHEMA = {
-  type: 'OBJECT',
+  type: 'object',
   properties: {
-    ...Object.fromEntries(REPLY_STRING_FIELDS.map((f) => [f, { type: 'STRING' }])),
-    exit_topic: { type: 'BOOLEAN' },
+    ...stringObject(...REPLY_STRING_FIELDS).properties,
+    exit_topic: { type: 'boolean' },
   },
   required: [...REPLY_STRING_FIELDS, 'exit_topic'],
 };
 
 const SUMMARY_SCHEMA = {
-  type: 'OBJECT',
+  type: 'object',
   properties: {
-    grammar: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          said: { type: 'STRING' },
-          correct: { type: 'STRING' },
-          explanation_es: { type: 'STRING' },
-        },
-        required: ['said', 'correct', 'explanation_es'],
-      },
-    },
-    vocabulary: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          word: { type: 'STRING' },
-          meaning_es: { type: 'STRING' },
-          example: { type: 'STRING' },
-        },
-        required: ['word', 'meaning_es', 'example'],
-      },
-    },
-    natural_phrases: {
-      type: 'ARRAY',
-      items: {
-        type: 'OBJECT',
-        properties: {
-          original: { type: 'STRING' },
-          natural: { type: 'STRING' },
-          note_es: { type: 'STRING' },
-        },
-        required: ['original', 'natural', 'note_es'],
-      },
-    },
-    encouragement_es: { type: 'STRING' },
+    grammar: { type: 'array', items: stringObject('said', 'correct', 'explanation_es') },
+    vocabulary: { type: 'array', items: stringObject('word', 'meaning_es', 'example') },
+    natural_phrases: { type: 'array', items: stringObject('original', 'natural', 'note_es') },
+    encouragement_es: { type: 'string' },
   },
   required: ['grammar', 'vocabulary', 'natural_phrases', 'encouragement_es'],
 };
+
+/**
+ * Generation settings shared by every request.
+ * - No temperature/topP/topK: Gemini 3.6+ ignores them and marks them deprecated.
+ * - maxOutputTokens includes the model's "thinking" tokens, so it needs headroom.
+ */
+const jsonConfig = (schema) => ({
+  maxOutputTokens: 8192,
+  responseMimeType: 'application/json',
+  responseJsonSchema: schema,
+});
 
 /* ---------- Transport ---------- */
 
@@ -127,8 +114,9 @@ function classifyHttpError(status, data) {
     return new AIError('INVALID_KEY', err.message);
   }
   if (status === 404) return new AIError('MODEL_NOT_FOUND', err.message);
-  if (status >= 500) return new AIError('SERVER', err.message);
-  return new AIError('SERVER', err.message || `HTTP ${status}`);
+  if (status >= 500) return new AIError('SERVER', err.message || `HTTP ${status}`);
+  // 400 and anything else: the request itself was rejected. Keep the API's message for the UI.
+  return new AIError('BAD_REQUEST', `HTTP ${status}: ${err.message || err.status || 'Bad request'}`);
 }
 
 /** Extracts and parses the JSON text from a generateContent response. */
@@ -137,6 +125,7 @@ function parseJsonResponse(data) {
   const candidate = data?.candidates?.[0];
   if (!candidate) throw new AIError('BAD_RESPONSE', 'No candidates');
   if (candidate.finishReason === 'SAFETY') throw new AIError('BLOCKED', 'SAFETY');
+  if (candidate.finishReason === 'MAX_TOKENS') throw new AIError('BAD_RESPONSE', 'Reply cut off (MAX_TOKENS)');
 
   const text = (candidate.content?.parts || [])
     .filter((p) => typeof p.text === 'string' && !p.thought)
@@ -198,12 +187,7 @@ export async function tutorReply(systemPrompt, messages) {
   const data = await send({
     systemInstruction: { parts: [{ text: systemPrompt }] },
     contents: toGeminiContents(messages),
-    generationConfig: {
-      temperature: 0.8,
-      maxOutputTokens: 1024,
-      responseMimeType: 'application/json',
-      responseSchema: CHAT_SCHEMA,
-    },
+    generationConfig: jsonConfig(CHAT_SCHEMA),
   });
   return normalizeReply(parseJsonResponse(data));
 }
@@ -227,12 +211,7 @@ export async function summarize(topicsLabel, messages) {
   const data = await send({
     systemInstruction: { parts: [{ text: SUMMARY_PROMPT }] },
     contents: [{ role: 'user', parts: [{ text: transcript(topicsLabel, messages) }] }],
-    generationConfig: {
-      temperature: 0.3,
-      maxOutputTokens: 4096,
-      responseMimeType: 'application/json',
-      responseSchema: SUMMARY_SCHEMA,
-    },
+    generationConfig: jsonConfig(SUMMARY_SCHEMA),
   });
   return validateSummary(parseJsonResponse(data));
 }

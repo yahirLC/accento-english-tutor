@@ -129,6 +129,7 @@ const ERROR_MESSAGES = {
   MODEL_NOT_FOUND: 'El modelo de IA configurado no está disponible. Revisa GEMINI_MODEL en js/config.js.',
   NETWORK: 'No hay conexión. Revisa tu internet e inténtalo otra vez.',
   SERVER: 'El servicio de IA tuvo un problema. Inténtalo otra vez en un momento.',
+  BAD_REQUEST: 'Gemini rechazó la petición.',
   BLOCKED: 'La IA no pudo responder a ese mensaje. Intenta decirlo de otra forma.',
   BAD_RESPONSE: 'La IA respondió algo inesperado. Inténtalo otra vez.',
   // Speech
@@ -149,7 +150,12 @@ function handleError(err) {
     return;
   }
   if (err instanceof AIError) {
-    showToast(ERROR_MESSAGES[err.code] || ERROR_MESSAGES.SERVER);
+    const message = ERROR_MESSAGES[err.code] || ERROR_MESSAGES.SERVER;
+    // For unexpected API errors, show the technical detail too: it makes bugs easy to report.
+    const detail = ['BAD_REQUEST', 'SERVER', 'BAD_RESPONSE'].includes(err.code) && err.message !== err.code
+      ? ` (${err.message.slice(0, 160)})`
+      : '';
+    showToast(message + detail, detail ? 9000 : 5000);
     if (['NO_KEY', 'NO_WORKER', 'INVALID_KEY'].includes(err.code)) openSettings(ERROR_MESSAGES[err.code]);
     return;
   }
