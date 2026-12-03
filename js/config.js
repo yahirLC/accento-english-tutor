@@ -12,6 +12,16 @@ export const CONFIG = Object.freeze({
    */
   GEMINI_MODEL: 'gemini-3.8-flash',
 
+  /**
+   * Models tried, in order, when the main one is overloaded (HTTP 503) or failing.
+   * All are on the free tier.
+   */
+  GEMINI_FALLBACK_MODELS: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'],
+
+  /** Retries per model on temporary errors (503/500), with a growing delay. */
+  GEMINI_RETRIES: 1,
+  GEMINI_RETRY_DELAY_MS: 1200,
+
   /** Base URL of the Gemini REST API (used only in "local key" mode). */
   GEMINI_API_BASE: 'https://generativelanguage.googleapis.com/v1beta',
 

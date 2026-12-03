@@ -15,7 +15,7 @@ import { SUMMARY_PROMPT } from './prompts.js';
 
 /**
  * Error codes the UI knows how to explain to the student.
- * NO_KEY · NO_WORKER · INVALID_KEY · RATE_LIMIT · MODEL_NOT_FOUND · NETWORK · SERVER · BAD_REQUEST · BLOCKED · BAD_RESPONSE
+ * NO_KEY · NO_WORKER · INVALID_KEY · RATE_LIMIT · MODEL_NOT_FOUND · NETWORK · OVERLOADED · SERVER · BAD_REQUEST · BLOCKED · BAD_RESPONSE
  */
 export class AIError extends Error {
   constructor(code, message, details) {
@@ -72,22 +72,51 @@ const jsonConfig = (schema) => ({
 
 /* ---------- Transport ---------- */
 
-/** Sends a generateContent body and returns Gemini's raw JSON response. */
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** Errors worth retrying: the model is overloaded or had a temporary failure. */
+const isTemporary = (err) => err.code === 'OVERLOADED' || err.code === 'SERVER';
+
+/**
+ * Sends a generateContent body and returns Gemini's raw JSON response.
+ * On temporary errors it retries, then falls back to lighter models
+ * (local mode only: in Worker mode the Worker chooses the model).
+ */
 async function send(body) {
   const { backend, workerUrl } = loadSettings();
-  let url;
   const headers = { 'Content-Type': 'application/json' };
+  let urls;
 
   if (backend === 'worker') {
     if (!workerUrl) throw new AIError('NO_WORKER');
-    url = workerUrl.replace(/\/+$/, '') + '/chat';
+    urls = [workerUrl.replace(/\/+$/, '') + '/chat'];
   } else {
     const key = getApiKey();
     if (!key) throw new AIError('NO_KEY');
-    url = `${CONFIG.GEMINI_API_BASE}/models/${encodeURIComponent(CONFIG.GEMINI_MODEL)}:generateContent`;
     headers['x-goog-api-key'] = key; // header, never in the URL
+    urls = [CONFIG.GEMINI_MODEL, ...CONFIG.GEMINI_FALLBACK_MODELS].map((model) =>
+      `${CONFIG.GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`);
   }
 
+  let lastError;
+  for (const url of urls) {
+    for (let attempt = 0; attempt <= CONFIG.GEMINI_RETRIES; attempt++) {
+      if (attempt > 0) await sleep(CONFIG.GEMINI_RETRY_DELAY_MS * attempt);
+      try {
+        return await post(url, headers, body);
+      } catch (err) {
+        lastError = err;
+        // A fallback model that doesn't exist (anymore) is skipped like an overloaded one.
+        if (err.code === 'MODEL_NOT_FOUND' && url !== urls[0]) break;
+        if (!isTemporary(err)) throw err;
+        console.warn(`[gemini] ${err.code} on ${url.split('/models/')[1] || url} (attempt ${attempt + 1})`);
+      }
+    }
+  }
+  throw lastError;
+}
+
+async function post(url, headers, body) {
   let res;
   try {
     res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
@@ -114,6 +143,7 @@ function classifyHttpError(status, data) {
     return new AIError('INVALID_KEY', err.message);
   }
   if (status === 404) return new AIError('MODEL_NOT_FOUND', err.message);
+  if (status === 503 || /UNAVAILABLE|overloaded|high demand/i.test(text)) return new AIError('OVERLOADED', err.message);
   if (status >= 500) return new AIError('SERVER', err.message || `HTTP ${status}`);
   // 400 and anything else: the request itself was rejected. Keep the API's message for the UI.
   return new AIError('BAD_REQUEST', `HTTP ${status}: ${err.message || err.status || 'Bad request'}`);

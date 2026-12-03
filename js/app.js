@@ -128,6 +128,7 @@ const ERROR_MESSAGES = {
   RATE_LIMIT: 'Llegaste al límite de uso gratuito por ahora. Espera un minuto e inténtalo otra vez.',
   MODEL_NOT_FOUND: 'El modelo de IA configurado no está disponible. Revisa GEMINI_MODEL en js/config.js.',
   NETWORK: 'No hay conexión. Revisa tu internet e inténtalo otra vez.',
+  OVERLOADED: 'Gemini está muy ocupado en este momento. Espera unos segundos y toca Reintentar.',
   SERVER: 'El servicio de IA tuvo un problema. Inténtalo otra vez en un momento.',
   BAD_REQUEST: 'Gemini rechazó la petición.',
   BLOCKED: 'La IA no pudo responder a ese mensaje. Intenta decirlo de otra forma.',

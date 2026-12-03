@@ -89,6 +89,8 @@ Everything configurable lives in [`js/config.js`](js/config.js):
 | Constant | Purpose |
 |---|---|
 | `GEMINI_MODEL` | Gemini model ID. Defaults to the current free-tier Flash model. Change it here if Google releases a new one. |
+| `GEMINI_FALLBACK_MODELS` | Lighter free-tier models tried in order when the main one is overloaded (HTTP 503). |
+| `GEMINI_RETRIES` | Retries per model on temporary errors before moving to the next model. |
 | `DEFAULT_BACKEND` | `'local'` (API key in the browser) or `'worker'` (Cloudflare proxy). |
 | `DEFAULT_WORKER_URL` | Worker URL used when no URL is set in the settings panel. |
 | `MASCOT_NAME` | The mascot's name, used in prompts and the UI. |
