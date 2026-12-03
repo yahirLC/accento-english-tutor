@@ -82,6 +82,12 @@ export const CONFIG = Object.freeze({
   /** Language used for speech recognition and for picking the TTS voice. */
   SPEECH_LANG: 'en-US',
 
+  /** Spanish voice for Kiko's corrections (falls back to any Spanish voice). */
+  SPEECH_LANG_ES: 'es-MX',
+
+  /** Kiko reads his corrections aloud (Spanish explanation + the corrected English sentence). */
+  SPEAK_CORRECTIONS: true,
+
   /**
    * Speech recognition stops after this much silence once the student has
    * started talking. Beginners pause to think, so it can't be too short, but every

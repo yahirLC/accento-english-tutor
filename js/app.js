@@ -40,6 +40,9 @@ const dom = {
   bubbleHelp: $('#bubble-help'),
   suggestion: $('#suggestion'),
   youSaid: $('#you-said'),
+  correction: $('#correction'),
+  correctionEs: $('#correction-es'),
+  correctionEn: $('#correction-en'),
   controls: $('#controls'),
   inputChoice: $('#input-choice'),
   keyboardBtn: $('#keyboard-btn'),
@@ -274,20 +277,54 @@ function hideHint() {
   dom.suggestion.hidden = true;
 }
 
-/** Reads a tutor reply aloud, highlighting each word in the bubble. */
-async function speakReply(reply) {
+/** Increments on every speakReply, so an interrupted sequence doesn't carry on. */
+let speechToken = 0;
+
+/**
+ * Reads a tutor reply aloud, highlighting each word in the bubble.
+ * withCorrection: first the correction (Spanish explanation, then the corrected
+ * English sentence, slowly), then Kiko's line. Replays skip the correction.
+ */
+async function speakReply(reply, { withCorrection = false } = {}) {
   cancelHint();
   stopListening();
   setMic('speaking');
+  const token = ++speechToken;
+  const stillMine = () => token === speechToken && state.mic === 'speaking';
+
+  if (withCorrection && CONFIG.SPEAK_CORRECTIONS && reply.correction_es) {
+    dom.correction.classList.add('is-speaking');
+    await speak(reply.correction_es, { lang: 'es' });
+    if (stillMine() && reply.correction_en) await speak(reply.correction_en, { speed: 'slow' });
+    dom.correction.classList.remove('is-speaking');
+    if (!stillMine()) return;
+  }
+
   const karaoke = reply === state.bubbleReply;
   await speak(reply.say, {
     speed: state.settings.speed,
     onWord: karaoke ? (charIndex) => highlightWord(charIndex) : undefined,
   });
-  if (state.mic === 'speaking') {
+  if (stillMine()) {
     setMic('idle');
     scheduleHint();
   }
+}
+
+/* ---------- Kiko's correction of your line ---------- */
+
+function showCorrection(reply) {
+  const { correction_es: es = '', correction_en: en = '' } = reply;
+  dom.correctionEs.textContent = es;
+  dom.correctionEs.hidden = !es;
+  dom.correctionEn.textContent = en;
+  dom.correctionEn.hidden = !en;
+  dom.correction.hidden = !es && !en;
+}
+
+function hideCorrection() {
+  dom.correction.hidden = true;
+  dom.correction.classList.remove('is-speaking');
 }
 
 /* ---------- Your line ---------- */
@@ -346,16 +383,18 @@ function resetConversation() {
   });
   dom.bubble.hidden = true;
   hideHint();
+  hideCorrection();
   showYouSaid('');
   closePanel();
   closeMenu();
 }
 
-/** Shows a tutor turn: bubble + voice. */
+/** Shows a tutor turn: bubble, correction (if any) + voice. */
 function showTutorTurn(reply) {
   state.messages.push({ role: 'tutor', reply });
   renderBubble(reply);
-  speakReply(reply);
+  showCorrection(reply);
+  speakReply(reply, { withCorrection: true });
 }
 
 /**
@@ -423,8 +462,11 @@ async function requestReply(text, { hidden, via }) {
   const conversationId = state.conversationId;
   // A clear "yes" to Kiko's invitation enters the category even if the AI forgets to.
   const accepted = hidden ? null : acceptedFrom(text);
+  // Only the student's own English gets corrected (not menu events or preset button phrases).
+  const correctable = !hidden && via !== 'button';
   cancelHint();
   hideHint();
+  hideCorrection();
   stopSpeaking();
   state.retry = null;
   const message = { role: 'student', text, via, ...(hidden && { hidden: true }) };
@@ -434,24 +476,31 @@ async function requestReply(text, { hidden, via }) {
   setMic('thinking');
   /** Kiko's line, shown and spoken as soon as it streams in (the rest of the reply comes later). */
   let early = null;
-  const onSay = (say) => {
+  const onSay = ({ say, correction_es, correction_en }) => {
     if (conversationId !== state.conversationId) return;
-    early = { say, say_es: '', suggested_reply: '', help_es: '', suggest_category: '', enter_category: '', enter_subtopic: '', exit_topic: false };
+    early = {
+      say, say_es: '', suggested_reply: '', help_es: '', suggest_category: '', enter_category: '', enter_subtopic: '', exit_topic: false,
+      correction_es: correctable ? correction_es : '', correction_en: correctable ? correction_en : '',
+    };
     setMic('idle');
     renderBubble(early);
-    speakReply(early);
+    showCorrection(early);
+    speakReply(early, { withCorrection: true });
   };
 
   try {
-    const reply = await tutorReply(buildSystemPrompt(promptContext()), state.messages, { onSay });
+    const reply = await tutorReply(buildSystemPrompt(promptContext(via)), state.messages, { onSay });
     if (conversationId !== state.conversationId) return; // conversation was reset or finished
+    if (!correctable) Object.assign(reply, { correction_es: '', correction_en: '' });
     applyTopicChanges(reply, accepted);
     if (early && early.say === reply.say) {
       // Already on screen and being spoken: fill in the translation, suggestion and help.
+      const hadCorrection = Boolean(early.correction_es || early.correction_en);
       Object.assign(early, reply);
       state.messages.push({ role: 'tutor', reply: early });
       dom.bubbleHelp.textContent = early.help_es;
       dom.bubbleHelp.hidden = !early.help_es;
+      if (!hadCorrection) showCorrection(early); // arrived after "say": shown, not spoken
       if (state.mic === 'idle' && !state.hintTimer && state.bubbleReply === early) scheduleHint();
     } else {
       setMic('idle');
@@ -485,8 +534,9 @@ function acceptedFrom(text) {
     : null;
 }
 
-function promptContext() {
+function promptContext(lastVia) {
   return {
+    lastVia,
     mode: state.mode,
     category: currentCategory(),
     subtopic: currentSubtopic(),
@@ -735,6 +785,7 @@ async function onMicClick() {
   if (state.mic === 'speaking') stopSpeaking();
   cancelHint();
   hideHint();
+  hideCorrection();
 
   setMic('listening');
   showYouSaid('…', { interim: true });
@@ -895,6 +946,14 @@ function bindEvents() {
   dom.suggestion.addEventListener('click', () => {
     const text = state.bubbleReply?.suggested_reply;
     if (!text) return;
+    if (state.settings.inputMode === 'text') dom.textInput.value = text;
+    speak(text, { speed: 'slow' });
+  });
+
+  // Tap the corrected sentence to hear it slowly (and, when typing, to fill the field and try it).
+  dom.correctionEn.addEventListener('click', () => {
+    const text = dom.correctionEn.textContent;
+    if (!text || state.mic === 'thinking') return;
     if (state.settings.inputMode === 'text') dom.textInput.value = text;
     speak(text, { speed: 'slow' });
   });

@@ -17,11 +17,15 @@ const NAME = CONFIG.MASCOT_NAME;
 const BASE_RULES = `
 You are ${NAME}, a friendly, playful little monster helping a Spanish speaker (CEFR A1–A2) practice English.
 - Simple words, max 2 short sentences (≤15 words each), exactly ONE question per turn. No idioms.
-- Be warm. Don't correct grammar now (a summary does that later).
-- But if a wrong word changes the meaning (e.g. "speak" for "sleep"), don't silently guess: check it in a short, friendly way first ("Speak or sleep? 😊"), then continue.
-- Ignore small spelling or speech-recognition slips that don't change the meaning. [Bracketed] messages are app events: never mention them.
+- Be warm. say keeps the chat going (answer the most likely meaning); never correct inside say.
+- You are also a kind teacher. If the student's LAST message has a real mistake (grammar, wrong or missing word, word order, a word that changes the meaning, e.g. "speak" for "sleep"), correct ONLY the most important one:
+  correction_es: kind Spanish, max 20 words, English words in 'quotes'. Styles: "¡Casi! Prueba decirlo así:" · "Mejor usa 'went': es el pasado de 'go'." · "¿Intentaste decir 'sleep' (dormir)? 'Speak' es hablar."
+  correction_en: their sentence corrected, simple and natural.
+  Correct message, Spanish, a help request or a [bracketed] message → both "". Ignore capitals, punctuation and tiny typos.
+- [Bracketed] messages are app events: never mention them.
 
 Reply ONLY with JSON:
+- correction_es, correction_en: see above.
 - say: your English reply (spoken aloud).
 - say_es: Spanish translation of say.
 - suggested_reply: a short, simple first-person English answer the student could give.
@@ -37,13 +41,21 @@ const subtopicList = (category) =>
 
 /**
  * @param {{ mode: 'free'|'category'|'subtopic', category?: object, subtopic?: object,
- *           studentTurns: number, declined: string[], pendingSuggestion: string|null }} ctx
+ *           studentTurns: number, declined: string[], pendingSuggestion: string|null,
+ *           lastVia?: 'voice'|'text'|'button' }} ctx
  */
 export function buildSystemPrompt(ctx) {
-  if (ctx.mode === 'subtopic') return subtopicPrompt(ctx);
-  if (ctx.mode === 'category') return categoryPrompt(ctx);
-  return freePrompt(ctx);
+  const prompt = ctx.mode === 'subtopic' ? subtopicPrompt(ctx)
+    : ctx.mode === 'category' ? categoryPrompt(ctx)
+      : freePrompt(ctx);
+  return `${prompt}\n${VIA_NOTES[ctx.lastVia] || ''}`.trim();
 }
+
+/** How the last student message was produced changes what is worth correcting. */
+const VIA_NOTES = {
+  voice: 'The last message came from speech recognition: ignore punctuation, and only correct a word that may be a recognition slip if it changes the meaning (then ask "¿Intentaste decir…?").',
+  button: 'The last message is a preset button phrase: no correction.',
+};
 
 function freePrompt({ studentTurns, declined, pendingSuggestion }) {
   const canSuggest = studentTurns >= CONFIG.MIN_TURNS_BEFORE_SUGGEST;

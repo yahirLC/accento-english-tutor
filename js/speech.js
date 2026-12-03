@@ -209,17 +209,21 @@ if (isSynthesisSupported()) {
   speechSynthesis.addEventListener?.('voiceschanged', refreshVoices);
 }
 
-/** Picks the most natural-sounding English voice available. */
-function pickVoice() {
+/**
+ * Picks the most natural-sounding voice available for a language.
+ * @param {'en'|'es'} lang
+ */
+function pickVoice(lang = 'en') {
   if (!voices.length) refreshVoices();
-  const english = voices.filter((v) => /^en[-_]/i.test(v.lang));
-  if (!english.length) return null;
+  const preferred = lang === 'es' ? CONFIG.SPEECH_LANG_ES : CONFIG.SPEECH_LANG;
+  const matching = voices.filter((v) => new RegExp(`^${lang}[-_]`, 'i').test(v.lang));
+  if (!matching.length) return null;
   const score = (v) =>
-    (v.lang.replace('_', '-') === CONFIG.SPEECH_LANG ? 4 : 0) +
+    (v.lang.replace('_', '-') === preferred ? 4 : 0) +
     (/natural|neural|online/i.test(v.name) ? 3 : 0) +
     (/google/i.test(v.name) ? 2 : 0) +
     (v.localService ? 0 : 1);
-  return english.sort((a, b) => score(b) - score(a))[0];
+  return matching.sort((a, b) => score(b) - score(a))[0];
 }
 
 /** Splits text into words with their character offsets: [{ start, end }]. */
@@ -253,21 +257,22 @@ function clearFallback() {
 }
 
 /**
- * Reads text aloud in English. Resolves when it finishes (or is cancelled).
+ * Reads text aloud (English by default). Resolves when it finishes (or is cancelled).
  * @param {string} text
- * @param {{ speed?: 'slow'|'normal', onWord?: (charIndex: number, charLength: number) => void }} [options]
+ * @param {{ speed?: 'slow'|'normal', lang?: 'en'|'es', onWord?: (charIndex: number, charLength: number) => void }} [options]
+ *   lang 'es' is used for Kiko's corrections, always at normal speed.
  *   onWord is called for each word as it is spoken, and with (-1, 0) at the end.
  */
-export function speak(text, { speed = 'normal', onWord } = {}) {
+export function speak(text, { speed = 'normal', lang = 'en', onWord } = {}) {
   if (!isSynthesisSupported() || !text) return Promise.resolve();
   stopSpeaking();
 
   return new Promise((resolve) => {
     const utterance = new SpeechSynthesisUtterance(text);
-    const voice = pickVoice();
-    const rate = CONFIG.SPEECH_RATES[speed] ?? 1;
+    const voice = pickVoice(lang);
+    const rate = lang === 'es' ? 1 : CONFIG.SPEECH_RATES[speed] ?? 1;
     if (voice) utterance.voice = voice;
-    utterance.lang = voice?.lang || CONFIG.SPEECH_LANG;
+    utterance.lang = voice?.lang || (lang === 'es' ? CONFIG.SPEECH_LANG_ES : CONFIG.SPEECH_LANG);
     utterance.rate = rate;
     currentUtterance = utterance;
 

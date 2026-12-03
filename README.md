@@ -26,6 +26,12 @@ things, and a message of encouragement.
 - **Free conversation with topic detection.** Kiko invites the student to practise a category and the student just answers yes or no, by voice or typing. Categories the student declines are not suggested again.
 - **22 categories and ~100 subtopics** mapped from the A1–A2 curriculum ([docs/curriculum-a1-a2.md](docs/curriculum-a1-a2.md)).
   The topic panel slides in on the right on desktop and opens as a bottom sheet on mobile.
+- **Corrections while you talk, explained in Spanish.** When your last line has a real mistake, Kiko shows
+  a short note under it ("¿Intentaste decir 'sleep'? 'Speak' es hablar.", "Mejor usa 'went'…") with the
+  corrected sentence. He says the note in Spanish, the corrected sentence slowly in English, and then
+  carries on the conversation. Tap the sentence to hear it again. Preset button phrases are never corrected,
+  and spoken lines are judged knowing they come from speech recognition. `SPEAK_CORRECTIONS` in
+  `js/config.js` turns the spoken part off.
 - **Speech bubble with word highlighting.** The word being spoken is underlined, karaoke style.
 - **Help when the student is stuck.** After 8 seconds without an answer, the Spanish translation appears under Kiko's line and a suggested reply appears as a separate pill. Tapping the suggestion reads it aloud. Tapping Kiko's line replays it.
 - **Two input modes, writing or speaking**, with two round buttons. The app remembers the last mode used. A line that failed to send can be tapped to retry.

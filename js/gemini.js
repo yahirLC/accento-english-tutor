@@ -28,7 +28,9 @@ export class AIError extends Error {
 
 /* ---------- JSON schemas (Gemini structured output) ---------- */
 
-const REPLY_STRING_FIELDS = ['say', 'say_es', 'suggested_reply', 'help_es', 'suggest_category', 'enter_category', 'enter_subtopic'];
+// Order matters: the reply is streamed in this order, and Kiko starts speaking
+// as soon as the correction and "say" have arrived.
+const REPLY_STRING_FIELDS = ['correction_es', 'correction_en', 'say', 'say_es','suggested_reply', 'help_es', 'suggest_category', 'enter_category', 'enter_subtopic'];
 
 // Standard JSON Schema (lowercase types), sent as generationConfig.responseJsonSchema.
 
@@ -321,7 +323,7 @@ function parseJsonResponse(data) {
 /* ---------- Conversation ---------- */
 
 /**
- * @typedef {{ say:string, say_es:string, suggested_reply:string, help_es:string,
+ * @typedef {{ correction_es:string, correction_en:string, say:string, say_es:string, suggested_reply:string, help_es:string,
  *   suggest_category:string, enter_category:string, enter_subtopic:string, exit_topic:boolean }} TutorReply
  * @typedef {{ role: 'tutor', reply: TutorReply } | { role: 'student', text: string, hidden?: boolean }} Message
  *   hidden student messages are app events (e.g. "[The student selected ...]"): sent to the AI, never shown.
@@ -356,11 +358,11 @@ export function normalizeReply(json) {
 }
 
 /**
- * Pulls the finished "say" value out of a partial JSON reply, or '' if it hasn't
- * fully arrived yet. ("say" is the first property in the schema, so it comes first.)
+ * Pulls a finished string value out of a partial JSON reply, or '' if it hasn't
+ * fully arrived yet.
  */
-export function extractSay(partialJson) {
-  const match = /"say"\s*:\s*"((?:[^"\\]|\\.)*)"/.exec(partialJson);
+export function extractString(partialJson, key) {
+  const match = new RegExp(`"${key}"\\s*:\\s*"((?:[^"\\\\]|\\\\.)*)"`).exec(partialJson);
   if (!match) return '';
   try {
     return JSON.parse(`"${match[1]}"`).trim();
@@ -373,18 +375,23 @@ export function extractSay(partialJson) {
  * Gets the mascot's next turn.
  * @param {string} systemPrompt prompt for the current mode (see prompts.js)
  * @param {Message[]} messages full conversation so far (ends with the student's message)
- * @param {{ onSay?: (say: string) => void }} [options]
- *   onSay: called once, as soon as Kiko's sentence has streamed in (before the rest of the JSON)
+ * @param {{ onSay?: (early: { say: string, correction_es: string, correction_en: string }) => void }} [options]
+ *   onSay: called once, as soon as Kiko's sentence has streamed in (before the rest of the JSON),
+ *          with the correction that came before it
  * @returns {Promise<TutorReply>}
  */
 export async function tutorReply(systemPrompt, messages, { onSay } = {}) {
   let said = false;
   const onText = onSay && ((text) => {
     if (said) return;
-    const say = extractSay(text);
+    const say = extractString(text, 'say');
     if (say) {
       said = true;
-      onSay(say);
+      onSay({
+        say,
+        correction_es: extractString(text, 'correction_es'),
+        correction_en: extractString(text, 'correction_en'),
+      });
     }
   });
   const data = await send({
