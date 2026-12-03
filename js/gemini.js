@@ -300,10 +300,17 @@ export async function tutorReply(systemPrompt, messages) {
 
 /* ---------- Summary ---------- */
 
+/** How each student line was produced, so the summary judges errors fairly. */
+const STUDENT_LABEL = {
+  voice: '(spoken)',
+  text: '(typed)',
+  button: '(button: preset phrase, not the student\'s own English — ignore)',
+};
+
 function transcript(topicsLabel, messages) {
   const lines = messages
     .filter((m) => !m.hidden)
-    .map((m) => `${m.role === 'tutor' ? 'TUTOR' : 'STUDENT'}: ${messageText(m)}`);
+    .map((m) => `${m.role === 'tutor' ? 'TUTOR' : `STUDENT ${STUDENT_LABEL[m.via] || '(typed)'}`}: ${messageText(m)}`);
   return `Topics practiced: ${topicsLabel}\n\n${lines.join('\n')}`;
 }
 

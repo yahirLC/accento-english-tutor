@@ -392,18 +392,20 @@ function startConversation() {
 /**
  * Sends a student message and handles the mascot's reply.
  * @param {string} text
- * @param {{ hidden?: boolean, accepted?: string|null }} [options]
+ * @param {{ hidden?: boolean, accepted?: string|null, via?: 'voice'|'text'|'button' }} [options]
  *   hidden:   app event sent to the AI but not shown (e.g. a subtopic picked in the panel)
  *   accepted: category accepted with the "Sí" button (entered even if the AI forgets to)
+ *   via:      how the student produced it; the summary treats typed and spoken errors differently
+ *             and ignores button phrases (they aren't the student's own English)
  */
-async function sendStudentMessage(text, { hidden = false, accepted = null } = {}) {
+async function sendStudentMessage(text, { hidden = false, accepted = null, via = 'button' } = {}) {
   text = text.trim();
   if (!text || !state.started || state.mic === 'thinking') return;
 
   const conversationId = state.conversationId;
   cancelHint();
   stopSpeaking();
-  const message = { role: 'student', text, ...(hidden && { hidden: true }) };
+  const message = { role: 'student', text, via, ...(hidden && { hidden: true }) };
   state.messages.push(message);
   const bubble = hidden ? null : addStudentToLog(text);
 
@@ -431,7 +433,7 @@ async function sendStudentMessage(text, { hidden = false, accepted = null } = {}
       bubble.classList.add('msg--failed');
       bubble.append(el('button', {
         class: 'btn btn--ghost btn--small', type: 'button', text: 'No se envió · Reintentar',
-        onclick: () => { bubble.remove(); sendStudentMessage(text, { accepted }); },
+        onclick: () => { bubble.remove(); sendStudentMessage(text, { accepted, via }); },
       }));
     }
     handleError(err);
@@ -668,7 +670,7 @@ async function onMicClick() {
     const result = await listen({ onInterim: (t) => { interimText.textContent = t; scrollLog(); } });
     interim.remove();
     if (state.mic === 'listening') setMic('idle');
-    await sendStudentMessage(result.transcript, { accepted: acceptedFromSpeech(result.transcript) });
+    await sendStudentMessage(result.transcript, { accepted: acceptedFromSpeech(result.transcript), via: 'voice' });
   } catch (err) {
     interim.remove();
     if (state.mic === 'listening') setMic('idle');
@@ -848,7 +850,7 @@ function bindEvents() {
     event.preventDefault();
     const text = dom.textInput.value;
     dom.textInput.value = '';
-    sendStudentMessage(text);
+    sendStudentMessage(text, { via: 'text' });
   });
 
   dom.speedToggle.addEventListener('click', () => {
