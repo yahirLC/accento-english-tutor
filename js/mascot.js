@@ -3,10 +3,10 @@
  *
  * All animation lives in CSS (see "Mascot" in styles.css). This module only
  * builds the SVG and switches its mood class:
- *   idle · listening · thinking · speaking · happy
+ *   sleeping · idle · listening · thinking · speaking · happy
  */
 
-const MOODS = ['idle', 'listening', 'thinking', 'speaking', 'happy'];
+const MOODS = ['sleeping', 'idle', 'listening', 'thinking', 'speaking', 'happy'];
 
 const SVG = `
 <svg class="mascot__svg" viewBox="0 0 200 200" role="img" aria-hidden="true" focusable="false">
@@ -62,6 +62,12 @@ const SVG = `
       <path d="M110 100 Q124 84 138 100"/>
     </g>
 
+    <!-- sleeping eyes (closed) -->
+    <g class="mascot__eyes-closed" fill="none" stroke="#1e1b2e" stroke-width="5" stroke-linecap="round">
+      <path d="M62 98 Q76 110 90 98"/>
+      <path d="M110 98 Q124 110 138 98"/>
+    </g>
+
     <!-- cheeks -->
     <ellipse class="mascot__cheek" cx="54" cy="124" rx="10" ry="6" fill="#ff7aa8" opacity=".55"/>
     <ellipse class="mascot__cheek" cx="146" cy="124" rx="10" ry="6" fill="#ff7aa8" opacity=".55"/>
@@ -72,6 +78,13 @@ const SVG = `
       <ellipse cx="100" cy="134" rx="13" ry="10" fill="#2a1747"/>
       <ellipse cx="100" cy="139" rx="8" ry="4" fill="#ff7aa8"/>
       <path d="M93 125 L96 130 L99 125 Z" fill="#fff"/>
+    </g>
+
+    <!-- Zzz while sleeping -->
+    <g class="mascot__zzz" fill="#8b7bff" font-family="system-ui, sans-serif" font-weight="800">
+      <text class="mascot__z mascot__z--1" x="150" y="52" font-size="18">z</text>
+      <text class="mascot__z mascot__z--2" x="164" y="34" font-size="24">z</text>
+      <text class="mascot__z mascot__z--3" x="180" y="12" font-size="30">Z</text>
     </g>
 
     <!-- thinking dots -->
@@ -89,7 +102,7 @@ export function createMascot(container) {
   container.classList.add('mascot');
   container.innerHTML = SVG; // static markup, no user content
   let happyTimer;
-  let mood = 'idle';
+  let mood = 'sleeping';
 
   const apply = (m) => {
     for (const name of MOODS) container.classList.toggle(`mascot--${name}`, name === m);
@@ -98,7 +111,7 @@ export function createMascot(container) {
   apply(mood);
 
   return {
-    /** @param {'idle'|'listening'|'thinking'|'speaking'} next */
+    /** @param {'sleeping'|'idle'|'listening'|'thinking'|'speaking'} next */
     setMood(next) {
       mood = MOODS.includes(next) ? next : 'idle';
       if (!happyTimer) apply(mood);

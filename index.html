@@ -4,87 +4,56 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Accento: platica en inglés por voz con Kiko, una mascota con IA. Para hispanohablantes de nivel A1–A2.">
-  <meta name="theme-color" content="#4f46e5">
+  <meta name="theme-color" content="#f6f7fb">
   <title>Accento · Platica en inglés con Kiko</title>
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👾</text></svg>">
   <link rel="stylesheet" href="css/styles.css">
   <script type="module" src="js/app.js"></script>
 </head>
 <body>
-  <header class="app-header">
-    <a class="brand" href="./" aria-label="Accento, reiniciar">
-      <span class="brand__logo" aria-hidden="true">á</span>
-      <span class="brand__name">Accento</span>
-    </a>
-    <div class="app-header__actions">
-      <button class="pill" type="button" data-action="browse-topics" aria-label="Ver todos los temas">📚 <span class="hide-xs">Temas</span></button>
-      <button class="btn btn--small" type="button" data-action="finish" id="finish-btn" hidden>Terminar</button>
-      <button class="icon-btn" type="button" data-action="open-settings" aria-label="Configuración">
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7Zm7.43-2.53a7.8 7.8 0 0 0 0-1.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.4 7.4 0 0 0-1.68-.97l-.36-2.54a.5.5 0 0 0-.5-.42h-3.84a.5.5 0 0 0-.5.42l-.36 2.54c-.6.25-1.17.57-1.68.97l-2.39-.96a.5.5 0 0 0-.6.22L2.84 8.81a.5.5 0 0 0 .12.64l2.03 1.58a7.8 7.8 0 0 0 0 1.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.51.4 1.08.72 1.68.97l.36 2.54c.04.24.25.42.5.42h3.84c.25 0 .46-.18.5-.42l.36-2.54c.6-.25 1.17-.57 1.68-.97l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58Z"/></svg>
-      </button>
-    </div>
-  </header>
-
   <div class="banner" id="speech-banner" role="status" hidden>
     Tu navegador no reconoce voz, pero puedes escribir. Para hablar, usa <strong>Chrome</strong> o <strong>Edge</strong>.
   </div>
 
   <main class="workspace" id="workspace">
-    <!-- Conversation column: mascot stage + history + input -->
-    <section class="conversation" aria-label="Conversación con Kiko">
-      <div class="stage" id="stage">
-        <div class="stage__top">
-          <button class="pill pill--back" type="button" id="free-chat-btn" data-action="exit-topic" aria-label="Volver a la plática libre" hidden>💬 <span class="hide-xs">Plática</span> libre</button>
-          <button class="topic-chip" type="button" id="topic-chip" data-action="open-panel" hidden></button>
-          <button class="pill" type="button" id="speed-toggle" aria-pressed="false" title="Velocidad de la voz">🐢 Lenta</button>
-        </div>
+    <!-- The whole conversation: logo, Kiko's last line, Kiko, your last line, mic/keyboard -->
+    <section class="scene" id="scene" data-phase="asleep" aria-label="Conversación con Kiko">
+      <h1 class="logo" id="logo" aria-hidden="true">
+        <span class="logo__mark">á</span><span class="logo__name">Accento</span>
+      </h1>
 
-        <div class="bubble" id="bubble">
+      <div class="stage">
+        <div class="bubble" id="bubble" role="button" tabindex="0" aria-label="Escuchar otra vez" hidden>
           <p class="bubble__text" id="bubble-text" lang="en" aria-live="polite"></p>
-          <button class="bubble__replay" type="button" data-action="replay" aria-label="Escuchar otra vez" title="Escuchar otra vez">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l5 5V5L7 10H3Zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4ZM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6Z"/></svg>
-          </button>
+          <p class="bubble__es" id="bubble-es" lang="es" hidden></p>
           <p class="bubble__help" id="bubble-help" lang="es" hidden></p>
-          <div class="bubble__hint" id="bubble-hint" hidden>
-            <p class="hint__es" id="hint-es" lang="es"></p>
-            <button class="hint__suggestion" type="button" id="hint-suggestion" title="Toca para escucharla">
-              💡 Podrías decir: <span lang="en" id="hint-suggestion-text"></span>
-            </button>
-          </div>
         </div>
-
+        <button class="suggestion" type="button" id="suggestion" lang="en" title="Toca para escucharla" hidden></button>
         <div class="mascot-wrap"><div id="mascot"></div></div>
       </div>
 
-      <ol class="log" id="log" aria-label="Historial de la conversación"></ol>
+      <p class="you-said" id="you-said" lang="en" hidden></p>
 
-      <div class="composer" id="composer" data-mic="idle">
-        <p class="composer__status" id="status" aria-live="polite"></p>
-        <div class="quick-replies" id="quick-replies"></div>
-
-        <div class="start-row" id="start-row">
-          <button class="btn btn--big" type="button" data-action="start">¡Empezar a platicar!</button>
-        </div>
-
-        <div class="input-choice" id="input-choice" hidden>
-          <button class="choice-btn" type="button" id="keyboard-btn" data-action="use-keyboard">
+      <div class="controls" id="controls" data-mic="idle">
+        <div class="input-choice" id="input-choice">
+          <button class="round-btn" type="button" id="keyboard-btn" aria-label="Escribir">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2Zm-9 3h2v2h-2V8Zm0 3h2v2h-2v-2ZM8 8h2v2H8V8Zm0 3h2v2H8v-2ZM5 8h2v2H5V8Zm0 3h2v2H5v-2Zm11 5H8v-2h8v2Zm0-3h-2v-2h2v2Zm0-3h-2V8h2v2Zm3 3h-2v-2h2v2Zm0-3h-2V8h2v2Z"/></svg>
-            <span>Escribir</span>
           </button>
-          <button class="choice-btn choice-btn--mic" type="button" id="mic-btn">
+          <button class="round-btn round-btn--mic" type="button" id="mic-btn" aria-label="Hablar">
             <svg class="icon-mic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
             <svg class="icon-stop" viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>
-            <span id="mic-label">Hablar</span>
           </button>
         </div>
 
         <form class="text-form" id="text-form" hidden>
-          <button class="icon-btn icon-btn--mic" type="button" data-action="use-voice" id="text-mic-btn" aria-label="Cambiar a hablar">
+          <button class="icon-btn icon-btn--mic" type="button" id="text-mic-btn" aria-label="Cambiar a hablar">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 14a3 3 0 0 0 3-3V5a3 3 0 1 0-6 0v6a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11h-2Z"/></svg>
           </button>
           <label class="visually-hidden" for="text-input">Escribe tu mensaje en inglés</label>
           <input id="text-input" type="text" autocomplete="off" autocapitalize="sentences" placeholder="Escribe en inglés…" maxlength="500">
-          <button class="btn" type="submit" id="send-btn">Enviar</button>
+          <button class="icon-btn icon-btn--send" type="submit" id="send-btn" aria-label="Enviar">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.4 20.4 21 12 3.4 3.6 3.4 10l12.6 2-12.6 2z"/></svg>
+          </button>
         </form>
       </div>
     </section>
@@ -101,14 +70,22 @@
     <p class="summary__topics" id="summary-topics"></p>
     <div id="summary-content" aria-live="polite"></div>
     <div class="summary-actions">
-      <button class="btn" type="button" data-action="restart">Platicar otra vez</button>
+      <button class="btn" type="button" id="restart-btn">Platicar otra vez</button>
     </div>
   </section>
+
+  <!-- The single menu: bottom left -->
+  <nav class="menu" id="menu" aria-label="Menú">
+    <div class="menu__list" id="menu-list" role="menu" hidden></div>
+    <button class="menu__toggle" type="button" id="menu-toggle" aria-label="Abrir menú" aria-expanded="false" aria-controls="menu-list">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16v2H4zm0 5h16v2H4zm0 5h16v2H4z"/></svg>
+    </button>
+  </nav>
 
   <!-- Settings -->
   <dialog class="dialog" id="settings-dialog" aria-labelledby="settings-title">
     <form method="dialog" id="settings-form">
-      <h2 id="settings-title">Configuración</h2>
+      <h2 id="settings-title">Ajustes</h2>
       <p class="dialog__notice" id="settings-notice" hidden></p>
 
       <fieldset>
@@ -135,7 +112,7 @@
       </fieldset>
 
       <div class="dialog__actions">
-        <button class="btn btn--ghost" type="button" data-action="close-settings">Cancelar</button>
+        <button class="btn btn--ghost" type="button" id="settings-cancel">Cancelar</button>
         <button class="btn" type="submit" value="save">Guardar</button>
       </div>
     </form>

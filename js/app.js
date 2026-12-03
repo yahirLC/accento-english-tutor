@@ -1,12 +1,16 @@
 /**
- * Accento — main app: conversation flow with the mascot, topic panel and UI events.
+ * Accento — main app: conversation flow with Kiko, the topic panel, the menu and UI events.
+ *
+ * Screen phases (data-phase on #scene):
+ *   asleep   the app just opened: Kiko sleeps in a close-up, only the mic and keyboard show
+ *   awake    the conversation is on: logo, Kiko's last line, your last line, input
  *
  * Conversation modes:
- *   free      open chat; the mascot may suggest a category (Sí / No)
+ *   free      open chat; Kiko may invite you to practise a category (answer yes/no)
  *   category  a category is active; the panel shows its subtopics
  *   subtopic  focused practice on one subtopic
  *
- * Mic states (data-mic on #composer): idle · listening · thinking · speaking
+ * Mic states (data-mic on #controls): idle · listening · thinking · speaking
  */
 import { CONFIG } from './config.js';
 import { CATEGORIES, getCategory, getSubtopic } from './curriculum.js';
@@ -25,39 +29,35 @@ const $ = (sel) => document.querySelector(sel);
 
 const dom = {
   workspace: $('#workspace'),
+  scene: $('#scene'),
   summary: $('#summary'),
   speechBanner: $('#speech-banner'),
-  finishBtn: $('#finish-btn'),
-  topicChip: $('#topic-chip'),
-  freeChatBtn: $('#free-chat-btn'),
-  speedToggle: $('#speed-toggle'),
   bubble: $('#bubble'),
   bubbleText: $('#bubble-text'),
+  bubbleEs: $('#bubble-es'),
   bubbleHelp: $('#bubble-help'),
-  bubbleHint: $('#bubble-hint'),
-  hintEs: $('#hint-es'),
-  hintSuggestion: $('#hint-suggestion'),
-  hintSuggestionText: $('#hint-suggestion-text'),
-  log: $('#log'),
-  composer: $('#composer'),
-  status: $('#status'),
-  quickReplies: $('#quick-replies'),
-  startRow: $('#start-row'),
+  suggestion: $('#suggestion'),
+  youSaid: $('#you-said'),
+  controls: $('#controls'),
   inputChoice: $('#input-choice'),
   keyboardBtn: $('#keyboard-btn'),
   micBtn: $('#mic-btn'),
-  micLabel: $('#mic-label'),
   textForm: $('#text-form'),
   textInput: $('#text-input'),
   textMicBtn: $('#text-mic-btn'),
   sendBtn: $('#send-btn'),
   panel: $('#topic-panel'),
   panelInner: $('#topic-panel-inner'),
+  menu: $('#menu'),
+  menuToggle: $('#menu-toggle'),
+  menuList: $('#menu-list'),
   summaryTopics: $('#summary-topics'),
   summaryContent: $('#summary-content'),
+  restartBtn: $('#restart-btn'),
   settingsDialog: $('#settings-dialog'),
   settingsForm: $('#settings-form'),
   settingsNotice: $('#settings-notice'),
+  settingsCancel: $('#settings-cancel'),
   toast: $('#toast'),
 };
 
@@ -75,7 +75,6 @@ function el(tag, props = {}, children = []) {
   return node;
 }
 
-const SPEAKER_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10v4h4l5 5V5L7 10H3Zm13.5 2A4.5 4.5 0 0 0 14 8v8a4.5 4.5 0 0 0 2.5-4ZM14 3.2v2.1a7 7 0 0 1 0 13.4v2.1a9 9 0 0 0 0-17.6Z"/></svg>';
 const BACK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 5.4 14 4l-8 8 8 8 1.4-1.4L8.8 12z"/></svg>';
 const CLOSE_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 6.4 17.6 5 12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19 12 13.4 17.6 19 19 17.6 13.4 12z"/></svg>';
 
@@ -97,7 +96,7 @@ const state = {
   subtopicId: null,
   /** @type {import('./gemini.js').Message[]} */
   messages: [],
-  /** Category the mascot just suggested and is waiting for a yes/no on. */
+  /** Category Kiko just invited the student to practise, waiting for a yes/no. */
   pendingSuggestion: null,
   /** Categories the student said no to (never suggested again this session). */
   declined: new Set(),
@@ -109,6 +108,10 @@ const state = {
   conversationId: 0,
   /** Reply currently shown in the speech bubble. */
   bubbleReply: null,
+  /** The student's last line shown on screen (restored if listening fails). */
+  lastSaid: '',
+  /** Resends the last message after a failed send (tap on your line). */
+  retry: null,
   /** 'categories' (browse all) or 'subtopics' (active category). */
   panelView: 'subtopics',
   hintTimer: null,
@@ -124,12 +127,12 @@ const currentSubtopic = () => getSubtopic(state.categoryId, state.subtopicId);
 const ERROR_MESSAGES = {
   // AI
   NO_KEY: 'Para platicar con Kiko, agrega tu API key de Gemini.',
-  NO_WORKER: 'Falta la URL del Worker. Agrégala en Configuración.',
-  INVALID_KEY: 'La API key no es válida o no tiene permiso. Revísala en Configuración.',
+  NO_WORKER: 'Falta la URL del Worker. Agrégala en Ajustes.',
+  INVALID_KEY: 'La API key no es válida o no tiene permiso. Revísala en Ajustes.',
   RATE_LIMIT: 'Llegaste al límite de uso gratuito por ahora. Espera un minuto e inténtalo otra vez.',
   MODEL_NOT_FOUND: 'El modelo de IA configurado no está disponible. Revisa GEMINI_MODEL en js/config.js.',
   NETWORK: 'No hay conexión. Revisa tu internet e inténtalo otra vez.',
-  OVERLOADED: 'Gemini está muy ocupado en este momento. Espera unos segundos y toca Reintentar.',
+  OVERLOADED: 'Gemini está muy ocupado en este momento. Espera unos segundos y toca tu frase para reintentar.',
   SERVER: 'El servicio de IA tuvo un problema. Inténtalo otra vez en un momento.',
   BAD_REQUEST: 'Gemini rechazó la petición.',
   BLOCKED: 'La IA no pudo responder a ese mensaje. Intenta decirlo de otra forma.',
@@ -137,7 +140,7 @@ const ERROR_MESSAGES = {
   // Speech
   NO_MIC: 'No encontramos un micrófono. Conecta uno o escribe tu respuesta.',
   PERMISSION_DENIED: 'Necesitamos permiso para usar el micrófono. Actívalo desde el candado de la barra de direcciones, o escribe tu respuesta.',
-  NO_SPEECH: 'No te escuché. Toca Hablar e inténtalo otra vez.',
+  NO_SPEECH: 'No te escuché. Toca el micrófono e inténtalo otra vez.',
   SPEECH_NETWORK: 'El reconocimiento de voz necesita internet. Revisa tu conexión o escribe tu respuesta.',
   UNKNOWN: 'Hubo un problema con el micrófono. Puedes escribir tu respuesta.',
 };
@@ -172,69 +175,36 @@ function showToast(message, ms = 5000) {
   toastTimer = setTimeout(() => { dom.toast.hidden = true; }, ms);
 }
 
-/* ---------- Mic state & composer ---------- */
-
-const STATUS_TEXT = {
-  idle: () => '',
-  listening: () => `${CONFIG.MASCOT_NAME} te escucha… toca Terminar cuando acabes`,
-  thinking: () => `${CONFIG.MASCOT_NAME} está pensando…`,
-  speaking: () => `${CONFIG.MASCOT_NAME} está hablando… toca Hablar para interrumpir`,
-};
+/* ---------- Mic state & controls ---------- */
 
 function setMic(mic) {
   state.mic = mic;
-  dom.composer.dataset.mic = mic;
-  mascot.setMood(mic);
-  renderComposer();
+  dom.controls.dataset.mic = mic;
+  mascot.setMood(state.started ? mic : 'sleeping');
+  renderControls();
 }
 
-function renderComposer() {
+/** Before Kiko wakes up: mic + keyboard. Then: mic + keyboard (voice) or the text field (text). */
+function renderControls() {
   const { mic, started } = state;
-  const voice = state.settings.inputMode === 'voice';
+  const text = started && state.settings.inputMode === 'text';
   const canListen = isRecognitionSupported();
 
-  dom.status.textContent = started ? STATUS_TEXT[mic]() : '';
-  dom.startRow.hidden = started;
-  dom.inputChoice.hidden = !started || !voice;
-  dom.textForm.hidden = !started || voice;
+  dom.inputChoice.hidden = text;
+  dom.textForm.hidden = !text;
 
   dom.micBtn.disabled = !canListen || mic === 'thinking';
-  dom.micLabel.textContent = !canListen ? 'No disponible' : mic === 'listening' ? 'Terminar' : 'Hablar';
   dom.micBtn.setAttribute('aria-label', !canListen
     ? 'Hablar no está disponible en este navegador'
     : mic === 'listening' ? 'Terminar de hablar' : 'Hablar');
   dom.keyboardBtn.disabled = mic === 'listening' || mic === 'thinking';
   dom.sendBtn.disabled = mic === 'thinking';
   dom.textMicBtn.disabled = !canListen || mic === 'thinking';
-  dom.finishBtn.hidden = !started;
-  renderQuickReplies();
-}
-
-function renderQuickReplies() {
-  const chips = [];
-  if (state.started) {
-    const busy = state.mic === 'thinking' || state.mic === 'listening';
-    const suggested = getCategory(state.pendingSuggestion);
-    if (suggested) {
-      chips.push(
-        el('button', {
-          class: 'chip chip--yes', type: 'button', disabled: busy, onclick: acceptSuggestion,
-          text: `Sí, practicar ${suggested.emoji} ${suggested.titleEs}`,
-        }),
-        el('button', { class: 'chip', type: 'button', text: 'No, sigamos platicando', disabled: busy, onclick: declineSuggestion }),
-      );
-    }
-    chips.push(el('button', {
-      class: 'chip', type: 'button', text: '🆘 Ayuda', disabled: busy,
-      onclick: () => sendStudentMessage('Help! No sé qué decir.'),
-    }));
-  }
-  dom.quickReplies.replaceChildren(...chips);
 }
 
 function setInputMode(mode) {
   state.settings = saveSettings({ inputMode: mode });
-  renderComposer();
+  renderControls();
   if (mode === 'text') dom.textInput.focus();
 }
 
@@ -245,7 +215,7 @@ function stopAll() {
   setMic('idle');
 }
 
-/* ---------- Speech bubble, karaoke and hints ---------- */
+/* ---------- Kiko's line: bubble, karaoke and hints ---------- */
 
 function renderBubble(reply) {
   state.bubbleReply = reply;
@@ -258,40 +228,36 @@ function renderBubble(reply) {
     cursor = end;
   }
   dom.bubbleText.replaceChildren(...nodes);
-  dom.bubble.querySelector('.bubble__replay').hidden = !state.started;
 
   dom.bubbleHelp.textContent = reply.help_es;
   dom.bubbleHelp.hidden = !reply.help_es;
-
-  dom.hintEs.textContent = reply.say_es;
-  dom.hintEs.hidden = !reply.say_es;
-  dom.hintSuggestionText.textContent = reply.suggested_reply ? `“${reply.suggested_reply}”` : '';
-  dom.hintSuggestion.hidden = !reply.suggested_reply;
-  dom.bubbleHint.hidden = true;
+  hideHint();
+  dom.bubble.hidden = false;
 
   // Restart the pop-in animation.
-  dom.bubble.classList.remove('bubble--empty');
   dom.bubble.style.animation = 'none';
   void dom.bubble.offsetWidth;
   dom.bubble.style.animation = '';
 }
 
 function highlightWord(charIndex) {
-  let current = null;
   for (const span of dom.bubbleText.querySelectorAll('.word')) {
     const start = Number(span.dataset.start);
-    const isCurrent = charIndex >= 0 && start <= charIndex && charIndex < start + span.textContent.length;
-    span.classList.toggle('is-current', isCurrent);
-    if (isCurrent) current = span;
+    span.classList.toggle('is-current', charIndex >= 0 && start <= charIndex && charIndex < start + span.textContent.length);
   }
-  return current;
 }
 
+/** If the student doesn't answer, show the translation and a suggested reply (no labels). */
 function scheduleHint() {
   cancelHint();
   const reply = state.bubbleReply;
   if (!state.started || !reply || (!reply.say_es && !reply.suggested_reply)) return;
-  state.hintTimer = setTimeout(() => { dom.bubbleHint.hidden = false; }, CONFIG.HINT_DELAY_MS);
+  state.hintTimer = setTimeout(() => {
+    dom.bubbleEs.textContent = reply.say_es;
+    dom.bubbleEs.hidden = !reply.say_es;
+    dom.suggestion.textContent = reply.suggested_reply;
+    dom.suggestion.hidden = !reply.suggested_reply;
+  }, CONFIG.HINT_DELAY_MS);
 }
 
 function cancelHint() {
@@ -299,7 +265,12 @@ function cancelHint() {
   state.hintTimer = null;
 }
 
-/** Reads a tutor reply aloud; highlights words if it's the one in the bubble. */
+function hideHint() {
+  dom.bubbleEs.hidden = true;
+  dom.suggestion.hidden = true;
+}
+
+/** Reads a tutor reply aloud, highlighting each word in the bubble. */
 async function speakReply(reply) {
   cancelHint();
   stopListening();
@@ -315,29 +286,38 @@ async function speakReply(reply) {
   }
 }
 
-/* ---------- History log ---------- */
+/* ---------- Your line ---------- */
 
-function scrollLog() {
-  dom.log.scrollTop = dom.log.scrollHeight;
+/**
+ * Shows the student's last line. Only one line is ever on screen.
+ * @param {string} text
+ * @param {{ interim?: boolean, failed?: boolean }} [options]
+ */
+function showYouSaid(text, { interim = false, failed = false } = {}) {
+  dom.youSaid.className = `you-said${interim ? ' you-said--interim' : ''}${failed ? ' you-said--failed' : ''}`;
+  dom.youSaid.replaceChildren(text);
+  if (failed) dom.youSaid.append(el('span', { class: 'you-said__retry', lang: 'es', text: 'No se envió · toca para reintentar' }));
+  dom.youSaid.setAttribute('role', failed ? 'button' : 'note');
+  dom.youSaid.tabIndex = failed ? 0 : -1;
+  dom.youSaid.hidden = !text;
+  if (!interim && !failed) state.lastSaid = text;
 }
 
-function addTutorToLog(reply) {
-  const replay = el('button', {
-    class: 'msg__replay', type: 'button', 'aria-label': 'Escuchar otra vez', title: 'Escuchar otra vez',
-    onclick: () => speakReply(reply),
-  });
-  replay.innerHTML = SPEAKER_ICON;
-  dom.log.append(el('li', { class: 'msg msg--tutor' },
-    el('div', { class: 'msg__bubble', lang: 'en' }, [el('span', { text: reply.say }), replay])));
-  scrollLog();
+function restoreYouSaid() {
+  showYouSaid(state.lastSaid);
 }
 
-function addStudentToLog(text, extraClass = '') {
-  const li = el('li', { class: `msg msg--student ${extraClass}`.trim() },
-    el('div', { class: 'msg__bubble', lang: 'en', text }));
-  dom.log.append(li);
-  scrollLog();
-  return li;
+/* ---------- Waking Kiko up ---------- */
+
+/** First tap on the mic or the keyboard: the camera pulls back, the logo fades in, Kiko greets. */
+function wakeUp(mode) {
+  if (state.started) return;
+  state.settings = saveSettings({ inputMode: mode });
+  dom.scene.dataset.phase = 'awake';
+  document.body.classList.remove('is-asleep');
+  startConversation({ delay: 700 });
+  mascot.celebrate(900);
+  if (mode === 'text') dom.textInput.focus();
 }
 
 /* ---------- Conversation ---------- */
@@ -347,97 +327,104 @@ function resetConversation() {
   state.conversationId++;
   Object.assign(state, {
     started: false, mode: 'free', categoryId: null, subtopicId: null, messages: [],
-    pendingSuggestion: null, declined: new Set(), visited: [], bubbleReply: null,
+    pendingSuggestion: null, declined: new Set(), visited: [], bubbleReply: null, lastSaid: '', retry: null,
   });
-  dom.log.replaceChildren();
+  dom.bubble.hidden = true;
+  hideHint();
+  showYouSaid('');
   closePanel();
-  renderTopicChip();
+  closeMenu();
 }
 
-/** Shows a tutor turn: bubble, log, voice. */
+/** Shows a tutor turn: bubble + voice. */
 function showTutorTurn(reply) {
   state.messages.push({ role: 'tutor', reply });
   renderBubble(reply);
-  addTutorToLog(reply);
-  renderQuickReplies();
   speakReply(reply);
 }
 
-function startConversation() {
+function startConversation({ delay = 0 } = {}) {
   resetConversation();
   state.started = true;
   dom.summary.hidden = true;
   dom.workspace.hidden = false;
+  dom.menu.hidden = false;
   setMic('idle');
 
-  const { backend, workerUrl } = state.settings;
-  if (backend === 'local' && !getApiKey()) openSettings(ERROR_MESSAGES.NO_KEY);
-  else if (backend === 'worker' && !workerUrl) openSettings(ERROR_MESSAGES.NO_WORKER);
+  const conversationId = state.conversationId;
+  setTimeout(() => {
+    if (conversationId !== state.conversationId) return;
 
-  // Teacher-mode hook: ?topic=<categoryId> or ?topic=<categoryId>/<subtopicId> opens a topic directly.
-  const [catId, subId] = (new URLSearchParams(location.search).get('topic') || '').split('/');
-  if (getCategory(catId)) {
-    if (getSubtopic(catId, subId)) {
-      enterCategory(catId);
-      enterSubtopic(subId, { fromMenu: true });
-    } else {
-      enterCategory(catId, { fromMenu: true });
+    const { backend, workerUrl } = state.settings;
+    if (backend === 'local' && !getApiKey()) openSettings(ERROR_MESSAGES.NO_KEY);
+    else if (backend === 'worker' && !workerUrl) openSettings(ERROR_MESSAGES.NO_WORKER);
+
+    // Teacher-mode hook: ?topic=<categoryId> or ?topic=<categoryId>/<subtopicId> opens a topic directly.
+    const [catId, subId] = (new URLSearchParams(location.search).get('topic') || '').split('/');
+    if (getCategory(catId)) {
+      if (getSubtopic(catId, subId)) {
+        enterCategory(catId);
+        enterSubtopic(subId, { fromMenu: true });
+      } else {
+        enterCategory(catId, { fromMenu: true });
+      }
+      return;
     }
-    return;
-  }
-  // The greeting is fixed: no API call needed to start.
-  showTutorTurn(GREETING);
+    // The greeting is fixed: no API call needed to start.
+    showTutorTurn(GREETING);
+  }, delay);
 }
 
 /**
- * Sends a student message and handles the mascot's reply.
+ * Sends a student message and handles Kiko's reply.
  * @param {string} text
- * @param {{ hidden?: boolean, accepted?: string|null, via?: 'voice'|'text'|'button' }} [options]
- *   hidden:   app event sent to the AI but not shown (e.g. a subtopic picked in the panel)
- *   accepted: category accepted with the "Sí" button (entered even if the AI forgets to)
- *   via:      how the student produced it; the summary treats typed and spoken errors differently
- *             and ignores button phrases (they aren't the student's own English)
+ * @param {{ hidden?: boolean, via?: 'voice'|'text'|'button' }} [options]
+ *   hidden: app event sent to the AI but not shown (e.g. a subtopic picked in the panel)
+ *   via:    how the student produced it; the summary treats typed and spoken errors differently
+ *           and ignores button phrases (they aren't the student's own English)
  */
-async function sendStudentMessage(text, { hidden = false, accepted = null, via = 'button' } = {}) {
+async function sendStudentMessage(text, { hidden = false, via = 'button' } = {}) {
   text = text.trim();
   if (!text || !state.started || state.mic === 'thinking') return;
 
   const conversationId = state.conversationId;
+  // A clear "yes" to Kiko's invitation enters the category even if the AI forgets to.
+  const accepted = hidden ? null : acceptedFrom(text);
   cancelHint();
+  hideHint();
   stopSpeaking();
+  state.retry = null;
   const message = { role: 'student', text, via, ...(hidden && { hidden: true }) };
   state.messages.push(message);
-  const bubble = hidden ? null : addStudentToLog(text);
+  if (!hidden) showYouSaid(text);
 
   setMic('thinking');
-  const typing = el('li', { class: 'msg msg--tutor msg--typing', 'aria-label': `${CONFIG.MASCOT_NAME} está pensando` },
-    el('div', { class: 'msg__bubble' }, [el('i'), el('i'), el('i')]));
-  dom.log.append(typing);
-  scrollLog();
-
   try {
     const reply = await tutorReply(buildSystemPrompt(promptContext()), state.messages);
     if (conversationId !== state.conversationId) return; // conversation was reset or finished
-    typing.remove();
     setMic('idle');
     applyTopicChanges(reply, accepted);
     showTutorTurn(reply);
   } catch (err) {
     if (conversationId !== state.conversationId) return;
-    typing.remove();
     setMic('idle');
     // Take the message out of the history and let the student resend it.
     const index = state.messages.lastIndexOf(message);
     if (index >= 0) state.messages.splice(index, 1);
-    if (bubble) {
-      bubble.classList.add('msg--failed');
-      bubble.append(el('button', {
-        class: 'btn btn--ghost btn--small', type: 'button', text: 'No se envió · Reintentar',
-        onclick: () => { bubble.remove(); sendStudentMessage(text, { accepted, via }); },
-      }));
+    if (!hidden) {
+      showYouSaid(text, { failed: true });
+      state.retry = () => sendStudentMessage(text, { via });
     }
     handleError(err);
   }
+}
+
+/** "Yes" (spoken or typed) while Kiko is inviting the student to practise a category. */
+function acceptedFrom(text) {
+  if (!state.pendingSuggestion) return null;
+  return /^\W*(yes|yeah|yep|sure|ok(ay)?|of course|let'?s (go|do it|practi[cs]e)|s[ií])\b/i.test(text)
+    ? state.pendingSuggestion
+    : null;
 }
 
 function promptContext() {
@@ -479,20 +466,11 @@ function applyTopicChanges(reply, accepted) {
 }
 
 /**
- * The Sí / No buttons only make sense if Kiko actually asked. The model sometimes
- * sets suggest_category while asking something else; in that case it's ignored.
+ * A yes only counts if Kiko actually asked. The model sometimes sets
+ * suggest_category while asking something else; in that case it's ignored.
  */
 function isInvitation(say) {
   return /\?/.test(say) && /\b(practi[cs]e|study|learn|work on)\b/i.test(say);
-}
-
-function acceptSuggestion() {
-  const id = state.pendingSuggestion;
-  if (id) sendStudentMessage("Yes, let's practice!", { accepted: id });
-}
-
-function declineSuggestion() {
-  if (state.pendingSuggestion) sendStudentMessage("No, thanks. Let's keep talking.");
 }
 
 /* ---------- Topics ---------- */
@@ -526,7 +504,6 @@ function enterCategory(id, { fromMenu = false } = {}) {
   state.panelView = 'subtopics';
   renderPanel();
   openPanel();
-  renderTopicChip();
   mascot.celebrate();
   if (fromMenu) {
     sendStudentMessage(`[The student chose the category "${category.title}" from the menu. Welcome the topic and ask what they want to study specifically.]`, { hidden: true });
@@ -539,7 +516,6 @@ function enterSubtopic(id, { fromMenu = false } = {}) {
   Object.assign(state, { mode: 'subtopic', subtopicId: id });
   markVisited();
   renderPanel();
-  renderTopicChip();
   if (isMobile()) closePanel();
   mascot.celebrate();
   if (fromMenu) {
@@ -552,7 +528,6 @@ function chatFreelyInCategory() {
   if (!category || busyForMenu()) return;
   Object.assign(state, { mode: 'category', subtopicId: null });
   renderPanel();
-  renderTopicChip();
   if (isMobile()) closePanel();
   sendStudentMessage(`[The student wants to chat freely about "${category.title}" without a specific subtopic. Ask an easy question about it.]`, { hidden: true });
 }
@@ -560,21 +535,10 @@ function chatFreelyInCategory() {
 function exitTopic({ silent = false } = {}) {
   Object.assign(state, { mode: 'free', categoryId: null, subtopicId: null });
   closePanel();
-  renderTopicChip();
   if (!silent && state.started && state.mic !== 'thinking') {
     stopSpeaking();
     showTutorTurn(EXIT_LINE);
   }
-}
-
-function renderTopicChip() {
-  const category = currentCategory();
-  dom.topicChip.hidden = !category;
-  dom.freeChatBtn.hidden = !category;
-  if (!category) return;
-  const subtopic = currentSubtopic();
-  dom.topicChip.textContent = `${category.emoji} ${category.titleEs}${subtopic ? ` › ${subtopic.titleEs}` : ''}`;
-  dom.topicChip.title = 'Ver los temas';
 }
 
 /* ---------- Topic panel ---------- */
@@ -591,8 +555,9 @@ function closePanel() {
   dom.panel.setAttribute('aria-hidden', 'true');
 }
 
+/** From the menu: the active category's subtopics, or all categories. */
 function browseTopics() {
-  state.panelView = 'categories';
+  state.panelView = currentCategory() ? 'subtopics' : 'categories';
   renderPanel();
   openPanel();
 }
@@ -606,12 +571,11 @@ function renderPanel() {
   if (state.panelView === 'categories' || !category) {
     dom.panelInner.replaceChildren(
       el('div', { class: 'panel__head' }, [el('h2', { text: '📚 Temas' }), closeBtn]),
-      el('p', { class: 'panel__question', text: 'Elige un tema o simplemente platica con Kiko.' }),
+      el('p', { class: 'panel__question', text: `Elige un tema o simplemente platica con ${CONFIG.MASCOT_NAME}.` }),
       el('ul', { class: 'topic-list' }, CATEGORIES.map((c) => el('li', {},
         el('button', {
           class: 'topic-item', type: 'button', 'aria-current': c.id === state.categoryId ? 'true' : null,
           onclick: () => {
-            if (!state.started) startConversation();
             if (c.id === state.categoryId) { state.panelView = 'subtopics'; renderPanel(); } else enterCategory(c.id, { fromMenu: true });
           },
         }, [
@@ -651,40 +615,82 @@ function renderPanel() {
   );
 }
 
-/* ---------- Voice & text input ---------- */
+/* ---------- The menu (bottom left) ---------- */
+
+function menuItems() {
+  const busy = state.mic === 'thinking' || state.mic === 'listening';
+  const slow = state.settings.speed === 'slow';
+  return [
+    state.started && {
+      icon: '🆘', label: 'Ayuda', disabled: busy,
+      run: () => sendStudentMessage('Help! No sé qué decir.'),
+    },
+    {
+      icon: slow ? '🐇' : '🐢', label: slow ? 'Voz normal' : 'Voz lenta',
+      run: () => {
+        state.settings = saveSettings({ speed: slow ? 'normal' : 'slow' });
+        showToast(slow ? 'Voz normal 🐇' : 'Voz lenta activada 🐢', 2000);
+      },
+    },
+    state.started && { icon: '📚', label: 'Temas', run: browseTopics },
+    state.started && state.mode !== 'free' && {
+      icon: '💬', label: 'Volver a plática libre',
+      run: () => { if (!busyForMenu()) exitTopic(); },
+    },
+    state.started && { icon: '✅', label: 'Terminar y ver resumen', run: finishConversation },
+    { icon: '⚙️', label: 'Ajustes', run: () => openSettings() },
+  ].filter(Boolean);
+}
+
+function openMenu() {
+  dom.menuList.replaceChildren(...menuItems().map((item) => el('button', {
+    class: 'menu__item', type: 'button', role: 'menuitem', disabled: item.disabled,
+    onclick: () => { closeMenu(); item.run(); },
+  }, [
+    el('span', { class: 'menu__icon', 'aria-hidden': 'true', text: item.icon }),
+    el('span', { text: item.label }),
+  ])));
+  dom.menuList.hidden = false;
+  dom.menuToggle.setAttribute('aria-expanded', 'true');
+  dom.menuToggle.setAttribute('aria-label', 'Cerrar menú');
+  dom.menuList.querySelector('.menu__item:not(:disabled)')?.focus();
+}
+
+function closeMenu() {
+  dom.menuList.hidden = true;
+  dom.menuToggle.setAttribute('aria-expanded', 'false');
+  dom.menuToggle.setAttribute('aria-label', 'Abrir menú');
+}
+
+/* ---------- Voice input ---------- */
 
 async function onMicClick() {
+  if (!state.started) {
+    wakeUp('voice');
+    return;
+  }
   if (state.mic === 'listening') {
     stopListening();
     return;
   }
-  if (state.mic === 'thinking' || !state.started) return;
+  if (state.mic === 'thinking') return;
   if (state.mic === 'speaking') stopSpeaking();
   cancelHint();
+  hideHint();
 
   setMic('listening');
-  const interim = addStudentToLog('…', 'msg--interim');
-  const interimText = interim.querySelector('.msg__bubble');
+  showYouSaid('…', { interim: true });
 
   try {
-    const result = await listen({ onInterim: (t) => { interimText.textContent = t; scrollLog(); } });
-    interim.remove();
+    const result = await listen({ onInterim: (t) => showYouSaid(t || '…', { interim: true }) });
     if (state.mic === 'listening') setMic('idle');
-    await sendStudentMessage(result.transcript, { accepted: acceptedFromSpeech(result.transcript), via: 'voice' });
+    await sendStudentMessage(result.transcript, { via: 'voice' });
   } catch (err) {
-    interim.remove();
     if (state.mic === 'listening') setMic('idle');
+    restoreYouSaid();
     handleError(err);
     scheduleHint();
   }
-}
-
-/** A clear spoken "yes" to a pending suggestion counts like the "Sí" button. */
-function acceptedFromSpeech(text) {
-  if (!state.pendingSuggestion) return null;
-  return /^\W*(yes|yeah|yep|sure|ok(ay)?|of course|let'?s (go|do it|practice)|s[ií])\b/i.test(text)
-    ? state.pendingSuggestion
-    : null;
 }
 
 /* ---------- Summary ---------- */
@@ -710,7 +716,9 @@ async function finishConversation() {
   const labelEn = topicsLabel('en');
 
   closePanel();
+  closeMenu();
   dom.workspace.hidden = true;
+  dom.menu.hidden = true;
   dom.summary.hidden = false;
   dom.summaryTopics.textContent = `Temas: ${topicsLabel('es')}`;
   dom.summaryContent.replaceChildren(el('div', { class: 'loading' }, [
@@ -802,81 +810,76 @@ function saveSettingsForm(event) {
     workerUrl: form.workerUrl.value.trim(),
     speed: form.speed.value,
   });
-  renderSpeedToggle();
   dom.settingsDialog.close();
-  showToast('Configuración guardada ✓', 2500);
-}
-
-function renderSpeedToggle() {
-  const slow = state.settings.speed === 'slow';
-  dom.speedToggle.setAttribute('aria-pressed', String(slow));
-  dom.speedToggle.title = slow ? 'Voz lenta activada' : 'Activar voz lenta';
+  showToast('Ajustes guardados ✓', 2500);
 }
 
 /* ---------- Events ---------- */
 
-const ACTIONS = {
-  start: () => startConversation(),
-  restart: () => startConversation(),
-  finish: () => finishConversation(),
-  replay: () => state.bubbleReply && speakReply(state.bubbleReply),
-  'open-settings': () => openSettings(),
-  'close-settings': () => dom.settingsDialog.close(),
-  'browse-topics': () => browseTopics(),
-  'exit-topic': () => { if (!busyForMenu()) exitTopic(); },
-  'open-panel': () => { state.panelView = 'subtopics'; renderPanel(); openPanel(); },
-  'use-keyboard': () => { cancelHint(); setInputMode('text'); },
-  'use-voice': () => { setInputMode('voice'); onMicClick(); },
-};
-
 function bindEvents() {
-  document.addEventListener('click', (event) => {
-    const actionEl = event.target.closest('[data-action]');
-    if (actionEl) ACTIONS[actionEl.dataset.action]?.(event);
-  });
-
   dom.micBtn.addEventListener('click', onMicClick);
 
-  dom.hintSuggestion.addEventListener('click', () => {
+  dom.keyboardBtn.addEventListener('click', () => {
+    if (!state.started) wakeUp('text');
+    else { cancelHint(); setInputMode('text'); }
+  });
+
+  dom.textMicBtn.addEventListener('click', () => { setInputMode('voice'); onMicClick(); });
+
+  // Tap Kiko's line to hear it again.
+  const replay = () => { if (state.bubbleReply && state.mic !== 'thinking') speakReply(state.bubbleReply); };
+  dom.bubble.addEventListener('click', replay);
+  dom.bubble.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); replay(); }
+  });
+
+  // Tap the suggestion to hear it slowly (and, when typing, to fill the field).
+  dom.suggestion.addEventListener('click', () => {
     const text = state.bubbleReply?.suggested_reply;
     if (!text) return;
     if (state.settings.inputMode === 'text') dom.textInput.value = text;
     speak(text, { speed: 'slow' });
   });
 
+  // Tap a line that failed to send to resend it.
+  const retry = () => { if (state.retry) state.retry(); };
+  dom.youSaid.addEventListener('click', retry);
+  dom.youSaid.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); retry(); } });
+
   dom.textInput.addEventListener('input', cancelHint);
 
   dom.textForm.addEventListener('submit', (event) => {
     event.preventDefault();
     const text = dom.textInput.value;
+    if (!text.trim() || state.mic === 'thinking') return;
     dom.textInput.value = '';
     sendStudentMessage(text, { via: 'text' });
   });
 
-  dom.speedToggle.addEventListener('click', () => {
-    state.settings = saveSettings({ speed: state.settings.speed === 'slow' ? 'normal' : 'slow' });
-    renderSpeedToggle();
+  dom.menuToggle.addEventListener('click', () => (dom.menuList.hidden ? openMenu() : closeMenu()));
+  document.addEventListener('click', (e) => {
+    if (!dom.menuList.hidden && !dom.menu.contains(e.target)) closeMenu();
   });
+
+  dom.restartBtn.addEventListener('click', () => startConversation());
 
   dom.settingsForm.addEventListener('submit', saveSettingsForm);
   dom.settingsForm.addEventListener('change', (e) => { if (e.target.name === 'backend') updateBackendFields(); });
+  dom.settingsCancel.addEventListener('click', () => dom.settingsDialog.close());
 
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    if (!dom.menuList.hidden) { closeMenu(); dom.menuToggle.focus(); } else closePanel();
+  });
 }
 
 /* ---------- Init ---------- */
 
 function init() {
-  renderSpeedToggle();
   bindEvents();
-  if (!isRecognitionSupported()) {
-    dom.speechBanner.hidden = false;
-    state.settings = saveSettings({ inputMode: 'text' });
-  }
-  // Before starting, Kiko waves from the bubble. Speech needs a tap first (browser autoplay rules).
-  renderBubble({ ...GREETING, say: `Hi! I'm ${CONFIG.MASCOT_NAME}. Let's talk in English!`, say_es: '', suggested_reply: '' });
-  state.bubbleReply = null;
-  setMic('idle');
+  document.body.classList.add('is-asleep');
+  if (!isRecognitionSupported()) dom.speechBanner.hidden = false;
+  setMic('idle'); // Kiko sleeps until the first tap (browsers only allow speech after a tap)
 }
 
 init();

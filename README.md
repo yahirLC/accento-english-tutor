@@ -16,13 +16,18 @@ things, and a message of encouragement.
 
 ## Features
 
-- **Kiko, an animated SVG mascot** with moods for idle, listening, thinking, speaking and happy.
-- **Free conversation with topic detection.** Kiko suggests a category and the student answers with the *Sí / No* buttons or by voice. Categories the student declines are not suggested again.
+- **A minimal, mascot-first screen.** The app opens on a close-up of Kiko sleeping; the camera pulls in and
+  only a mic button and a keyboard button fade in. The first tap wakes Kiko up, the camera pulls back and the
+  Accento logo fades in. Only the last line Kiko said and the last line you said are on screen, no chat log.
+- **One menu** in the bottom-left corner: help, slow/normal voice, topics, back to free chat, finish and see
+  the summary, and settings.
+- **Kiko, an animated SVG mascot** with moods for sleeping, idle, listening, thinking, speaking and happy.
+- **Free conversation with topic detection.** Kiko invites the student to practise a category and the student just answers yes or no, by voice or typing. Categories the student declines are not suggested again.
 - **22 categories and ~100 subtopics** mapped from the A1–A2 curriculum ([docs/curriculum-a1-a2.md](docs/curriculum-a1-a2.md)).
   The topic panel slides in on the right on desktop and opens as a bottom sheet on mobile.
 - **Speech bubble with word highlighting.** The word being spoken is underlined, karaoke style.
-- **Help when the student is stuck.** After 8 seconds without an answer, the Spanish translation and a suggested reply appear. Tapping the suggestion reads it aloud.
-- **Two input modes, writing or speaking**, with two large buttons. The app remembers the last mode used.
+- **Help when the student is stuck.** After 8 seconds without an answer, the Spanish translation appears under Kiko's line and a suggested reply appears as a separate pill. Tapping the suggestion reads it aloud. Tapping Kiko's line replays it.
+- **Two input modes, writing or speaking**, with two round buttons. The app remembers the last mode used. A line that failed to send can be tapped to retry.
 - **Speech to text** with the Web Speech API (`en-US`), showing what it hears live. **Text to speech** with slow and normal speeds.
 - **Help in Spanish**: if the student writes in Spanish or taps *Ayuda*, Kiko explains briefly in Spanish (shown, not spoken).
 - **End-of-session summary** generated as structured JSON and validated before it is shown.
@@ -43,7 +48,7 @@ things, and a message of encouragement.
 
 ```
 accento/
-├── index.html          # App shell: mascot stage, history, input, topic panel, summary, settings
+├── index.html          # App shell: logo, Kiko and the last lines, mic/keyboard, menu, topic panel, summary, settings
 ├── css/styles.css      # Mobile-first styles and mascot animations
 ├── docs/
 │   └── curriculum-a1-a2.md  # A1–A2 curriculum map (source for curriculum.js)
@@ -75,9 +80,10 @@ python -m http.server 5173
 Then open **http://localhost:5173** in **Chrome or Edge**.
 
 1. Get a free API key at [Google AI Studio](https://aistudio.google.com/apikey).
-2. In Accento, open ⚙️ **Configuración**, choose **Mi propia API key (local)** and paste the key.
-   It is stored only in your browser's `localStorage` and is never committed to the repo.
-3. Tap **¡Empezar a platicar!**, allow microphone access, and talk with Kiko. Or tap **Escribir** to type instead.
+2. Tap the mic (or the keyboard) to wake Kiko up. If no key is saved yet, **Ajustes** opens:
+   choose **Mi propia API key (local)** and paste the key. You can reopen it from the menu (bottom left).
+   The key is stored only in your browser's `localStorage` and is never committed to the repo.
+3. Allow microphone access and talk with Kiko, or type instead.
 
 > **Tip:** to test from your phone, use the deployed HTTPS version, or a tunnel such as
 > `npx localtunnel --port 5173`, because phones cannot reach `localhost` on your computer.
@@ -122,7 +128,7 @@ a role-play. The prompts, the topic detection and the panel pick it up automatic
   so the AI cannot open a topic that doesn't exist.
 - **App events.** Choosing a topic in the panel sends a hidden message such as
   `[The student selected the subtopic …]`. The AI receives it, but it is never shown and never included in the summary.
-- **Summary.** When the student taps **Terminar**, the transcript goes to a separate "teacher" prompt
+- **Summary.** When the student picks **Terminar y ver resumen** in the menu, the transcript goes to a separate "teacher" prompt
   with a `responseSchema`. `validateSummary()` in `gemini.js` checks the structure, drops malformed items
   and removes "corrections" that are identical to the original sentence before anything is rendered.
 
