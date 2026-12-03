@@ -333,6 +333,9 @@ export async function summarize(topicsLabel, messages) {
 
 const str = (v) => (typeof v === 'string' ? v.trim() : '');
 
+/** Lowercase, no punctuation, single spaces: for comparing sentences. */
+const normalize = (s) => s.toLowerCase().replace(/[^\w\s']/g, '').replace(/\s+/g, ' ').trim();
+
 /** Normalizes list items to trimmed strings and drops items missing required fields. */
 function cleanList(list, fields, required, max) {
   if (!Array.isArray(list)) throw new AIError('BAD_RESPONSE', 'Summary list is not an array');
@@ -353,12 +356,17 @@ export function validateSummary(json) {
   if (!json || typeof json !== 'object' || Array.isArray(json)) {
     throw new AIError('BAD_RESPONSE', 'Summary is not an object');
   }
+  const grammar = cleanList(json.grammar, ['said', 'correct', 'explanation_es'], ['said', 'correct'], 6)
+    // A "mistake" whose correction is identical is not a mistake.
+    .filter((g) => normalize(g.said) !== normalize(g.correct));
+  const alreadyCorrected = new Set(grammar.map((g) => normalize(g.said)));
+
   const summary = {
-    grammar: cleanList(json.grammar, ['said', 'correct', 'explanation_es'], ['said', 'correct'], 6)
-      // A "mistake" whose correction is identical is not a mistake.
-      .filter((g) => g.said.toLowerCase().replace(/[^\w\s']/g, '') !== g.correct.toLowerCase().replace(/[^\w\s']/g, '')),
+    grammar,
     vocabulary: cleanList(json.vocabulary, ['word', 'meaning_es', 'example'], ['word', 'meaning_es'], 8),
-    natural_phrases: cleanList(json.natural_phrases, ['original', 'natural', 'note_es'], ['natural'], 3),
+    natural_phrases: cleanList(json.natural_phrases, ['original', 'natural', 'note_es'], ['natural'], 3)
+      // Drop "improvements" that change nothing or repeat a grammar correction.
+      .filter((p) => !p.original || (normalize(p.original) !== normalize(p.natural) && !alreadyCorrected.has(normalize(p.original)))),
     encouragement_es: str(json.encouragement_es),
   };
   if (!summary.encouragement_es) summary.encouragement_es = '¡Buen trabajo! Cada conversación te acerca a hablar con más confianza.';

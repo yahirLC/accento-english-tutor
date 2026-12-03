@@ -29,6 +29,7 @@ const dom = {
   speechBanner: $('#speech-banner'),
   finishBtn: $('#finish-btn'),
   topicChip: $('#topic-chip'),
+  freeChatBtn: $('#free-chat-btn'),
   speedToggle: $('#speed-toggle'),
   bubble: $('#bubble'),
   bubbleText: $('#bubble-text'),
@@ -554,6 +555,7 @@ function exitTopic({ silent = false } = {}) {
 function renderTopicChip() {
   const category = currentCategory();
   dom.topicChip.hidden = !category;
+  dom.freeChatBtn.hidden = !category;
   if (!category) return;
   const subtopic = currentSubtopic();
   dom.topicChip.textContent = `${category.emoji} ${category.titleEs}${subtopic ? ` › ${subtopic.titleEs}` : ''}`;
@@ -629,7 +631,7 @@ function renderPanel() {
       ])))),
     el('div', { class: 'panel__actions' }, [
       el('button', { class: 'btn btn--ghost', type: 'button', text: '💬 Platicar libre de este tema', onclick: chatFreelyInCategory }),
-      el('button', { class: 'btn btn--ghost', type: 'button', text: 'Salir del tema', onclick: () => exitTopic() }),
+      el('button', { class: 'btn btn--ghost', type: 'button', text: '↩ Volver a la plática libre', onclick: () => { if (!busyForMenu()) exitTopic(); } }),
     ]),
   );
 }
@@ -749,7 +751,7 @@ function renderSummary(summary) {
       p.original ? el('span', { class: 'fix__note', lang: 'en', text: `Dijiste: “${p.original}”` }) : null,
       el('span', { class: 'fix__correct', lang: 'en', text: p.natural }),
       p.note_es ? el('span', { class: 'fix__note', text: p.note_es }) : null,
-    ]), 'Tus frases ya sonaron naturales.'),
+    ]), 'Tus frases ya sonaron naturales. 👌'),
   );
   dom.summary.scrollTop = 0;
 }
@@ -806,6 +808,7 @@ const ACTIONS = {
   'open-settings': () => openSettings(),
   'close-settings': () => dom.settingsDialog.close(),
   'browse-topics': () => browseTopics(),
+  'exit-topic': () => { if (!busyForMenu()) exitTopic(); },
   'open-panel': () => { state.panelView = 'subtopics'; renderPanel(); openPanel(); },
   'use-keyboard': () => { cancelHint(); setInputMode('text'); },
   'use-voice': () => { setInputMode('voice'); onMicClick(); },

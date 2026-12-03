@@ -172,6 +172,8 @@ button:disabled { cursor: not-allowed; opacity: .45; }
   min-height: 36px;
 }
 
+.pill--back { flex: none; font-weight: 600; }
+
 .topic-chip {
   margin-right: auto;
   min-width: 0;

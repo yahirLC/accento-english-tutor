@@ -115,9 +115,12 @@ Analyze ONLY the STUDENT's English messages and write feedback. All explanations
   Ignore capitalization, punctuation and obvious speech-recognition errors. Use [] if there are no mistakes.
 - "vocabulary": 3 to 6 useful English words or expressions that appeared in the conversation (from either speaker)
   and are worth learning at this level. "meaning_es" = Spanish translation, "example" = short English example sentence.
-- "natural_phrases": 2 or 3 things the student said that could sound more natural.
-  "original" = what they said, "natural" = a more natural version, "note_es" = brief Spanish note.
-  If the student said very little, suggest natural phrases for the topics practiced (use "original": "").
+- "natural_phrases": 0 to 3 things the student said that could sound more natural.
+  "original" = what they said (exact), "natural" = the SAME message said more naturally, "note_es" = brief Spanish note on what changed.
+  The natural version MUST keep exactly the same meaning and facts: only improve wording, word order or politeness.
+  Never change what the student said, add new information, or answer the tutor's question for them.
+  Read the tutor's previous line for context, so the rephrasing still fits as an answer to it.
+  If a sentence is already natural, leave it out: an empty list is fine. Never repeat a sentence already listed in "grammar".
 - "encouragement_es": 1–2 warm, specific sentences in Spanish celebrating something they did well.
 
 Reply ONLY with JSON that matches the requested schema.
