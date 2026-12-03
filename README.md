@@ -90,7 +90,9 @@ Everything configurable lives in [`js/config.js`](js/config.js):
 |---|---|
 | `GEMINI_MODEL` | Gemini model ID. Defaults to the current free-tier Flash model. Change it here if Google releases a new one. |
 | `GEMINI_FALLBACK_MODELS` | Lighter free-tier models tried in order when the main one is overloaded (HTTP 503). |
-| `GEMINI_RETRIES` | Retries per model on temporary errors before moving to the next model. |
+| `GEMINI_RETRIES` | Retries on the same model for temporary errors (default 0: switch models right away to save quota). |
+| `GEMINI_FALLBACK_STICKY_MS` | After a fallback works, keep using it this long before trying the main model again (default 10 min). |
+| `MAX_HISTORY_MESSAGES` | How many recent messages are sent to the model (default 16). |
 | `DEFAULT_BACKEND` | `'local'` (API key in the browser) or `'worker'` (Cloudflare proxy). |
 | `DEFAULT_WORKER_URL` | Worker URL used when no URL is set in the settings panel. |
 | `MASCOT_NAME` | The mascot's name, used in prompts and the UI. |

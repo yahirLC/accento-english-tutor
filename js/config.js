@@ -18,9 +18,16 @@ export const CONFIG = Object.freeze({
    */
   GEMINI_FALLBACK_MODELS: ['gemini-3.5-flash-lite', 'gemini-3.6-flash'],
 
-  /** Retries per model on temporary errors (503/500), with a growing delay. */
-  GEMINI_RETRIES: 1,
+  /**
+   * Retries on the same model for temporary errors (503/500) before moving to
+   * the next one. 0 = switch models right away: every attempt counts against
+   * the free-tier request limits, so retrying an overloaded model wastes quota.
+   */
+  GEMINI_RETRIES: 0,
   GEMINI_RETRY_DELAY_MS: 1200,
+
+  /** After falling back, keep using the fallback model this long before trying the main one again. */
+  GEMINI_FALLBACK_STICKY_MS: 10 * 60 * 1000,
 
   /** Base URL of the Gemini REST API (used only in "local key" mode). */
   GEMINI_API_BASE: 'https://generativelanguage.googleapis.com/v1beta',
@@ -54,7 +61,7 @@ export const CONFIG = Object.freeze({
   SPEECH_LANG: 'en-US',
 
   /** Only the last N messages are sent to the model, to keep requests small. */
-  MAX_HISTORY_MESSAGES: 40,
+  MAX_HISTORY_MESSAGES: 16,
 
   /** How many past session summaries are kept in localStorage. */
   MAX_SAVED_SESSIONS: 50,

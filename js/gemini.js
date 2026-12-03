@@ -94,7 +94,7 @@ async function send(body) {
     const key = getApiKey();
     if (!key) throw new AIError('NO_KEY');
     headers['x-goog-api-key'] = key; // header, never in the URL
-    urls = [CONFIG.GEMINI_MODEL, ...CONFIG.GEMINI_FALLBACK_MODELS].map((model) =>
+    urls = modelOrder().map((model) =>
       `${CONFIG.GEMINI_API_BASE}/models/${encodeURIComponent(model)}:generateContent`);
   }
 
@@ -103,17 +103,45 @@ async function send(body) {
     for (let attempt = 0; attempt <= CONFIG.GEMINI_RETRIES; attempt++) {
       if (attempt > 0) await sleep(CONFIG.GEMINI_RETRY_DELAY_MS * attempt);
       try {
-        return await post(url, headers, body);
+        const data = await post(url, headers, body);
+        rememberWorkingModel(url);
+        return data;
       } catch (err) {
         lastError = err;
         // A fallback model that doesn't exist (anymore) is skipped like an overloaded one.
         if (err.code === 'MODEL_NOT_FOUND' && url !== urls[0]) break;
         if (!isTemporary(err)) throw err;
-        console.warn(`[gemini] ${err.code} on ${url.split('/models/')[1] || url} (attempt ${attempt + 1})`);
+        console.warn(`[gemini] ${err.code} on ${modelFromUrl(url)} (attempt ${attempt + 1})`);
       }
     }
   }
   throw lastError;
+}
+
+/* ---------- Sticky fallback ---------- */
+
+// When the main model is overloaded, the fallback that worked is used first
+// for a while, so each message doesn't spend a request on the busy model.
+let stickyModel = null;
+let stickyUntil = 0;
+
+const modelFromUrl = (url) => decodeURIComponent(url.split('/models/')[1]?.split(':')[0] || url);
+
+function modelOrder() {
+  const all = [CONFIG.GEMINI_MODEL, ...CONFIG.GEMINI_FALLBACK_MODELS];
+  if (!stickyModel || Date.now() > stickyUntil) return all;
+  return [stickyModel, ...all.filter((m) => m !== stickyModel)];
+}
+
+function rememberWorkingModel(url) {
+  const model = modelFromUrl(url);
+  if (model === CONFIG.GEMINI_MODEL) {
+    stickyModel = null;
+  } else if (model !== stickyModel || Date.now() > stickyUntil) {
+    stickyModel = model;
+    stickyUntil = Date.now() + CONFIG.GEMINI_FALLBACK_STICKY_MS;
+    console.info(`[gemini] using ${model} for the next ${CONFIG.GEMINI_FALLBACK_STICKY_MS / 60000} min`);
+  }
 }
 
 async function post(url, headers, body) {
@@ -186,8 +214,9 @@ function toGeminiContents(messages) {
   const contents = [];
   for (const m of messages.slice(-CONFIG.MAX_HISTORY_MESSAGES)) {
     const role = m.role === 'tutor' ? 'model' : 'user';
-    // Tutor turns are replayed in the same JSON shape the model is asked to produce.
-    const text = m.role === 'tutor' ? JSON.stringify(m.reply) : m.text;
+    // Tutor turns are replayed with only what Kiko said: the translation and
+    // suggestion are UI extras the model doesn't need (≈70 → ≈17 tokens per turn).
+    const text = m.role === 'tutor' ? JSON.stringify({ say: m.reply.say }) : m.text;
     const last = contents.at(-1);
     // Merge consecutive turns of the same role so roles always alternate.
     if (last?.role === role) last.parts.push({ text });

@@ -9,7 +9,7 @@
  *   title     English name (sent to the AI)
  *   titleEs   Spanish name (shown in the UI)
  *   emoji, level ('A1' | 'A2' | 'A1–A2')
- *   keywords  hints that help the AI detect the topic in free conversation
+ *   keywords  what the category covers (documentation only: not sent to the AI, to keep prompts short)
  *   grammar   grammar points practiced in this category
  *   subtopics
  *
