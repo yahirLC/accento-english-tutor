@@ -214,9 +214,13 @@ function renderQuickReplies() {
   const chips = [];
   if (state.started) {
     const busy = state.mic === 'thinking' || state.mic === 'listening';
-    if (state.pendingSuggestion) {
+    const suggested = getCategory(state.pendingSuggestion);
+    if (suggested) {
       chips.push(
-        el('button', { class: 'chip chip--yes', type: 'button', text: 'Sí, vamos', disabled: busy, onclick: acceptSuggestion }),
+        el('button', {
+          class: 'chip chip--yes', type: 'button', disabled: busy, onclick: acceptSuggestion,
+          text: `Sí, practicar ${suggested.emoji} ${suggested.titleEs}`,
+        }),
         el('button', { class: 'chip', type: 'button', text: 'No, sigamos platicando', disabled: busy, onclick: declineSuggestion }),
       );
     }
@@ -466,9 +470,18 @@ function applyTopicChanges(reply, accepted) {
 
   const suggestion = reply.suggest_category;
   if (state.mode === 'free' && getCategory(suggestion) && !state.declined.has(suggestion)
-      && visibleStudentTurns() >= CONFIG.MIN_TURNS_BEFORE_SUGGEST) {
+      && visibleStudentTurns() >= CONFIG.MIN_TURNS_BEFORE_SUGGEST
+      && isInvitation(reply.say)) {
     state.pendingSuggestion = suggestion;
   }
+}
+
+/**
+ * The Sí / No buttons only make sense if Kiko actually asked. The model sometimes
+ * sets suggest_category while asking something else; in that case it's ignored.
+ */
+function isInvitation(say) {
+  return /\?/.test(say) && /\b(practi[cs]e|study|learn|work on)\b/i.test(say);
 }
 
 function acceptSuggestion() {

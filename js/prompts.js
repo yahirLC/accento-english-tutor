@@ -51,7 +51,7 @@ function freePrompt({ studentTurns, declined, pendingSuggestion }) {
 MODE: FREE CHAT about the student's life. Be curious.
 Categories: ${categoryList()}.
 ${canSuggest
-    ? `- If they talk about something clearly related to a category, invite them: set suggest_category and ask in say ("You like cooking! Do you want to practice food words?"). Not after a "no".${declined.length ? ` Never suggest: ${declined.join(', ')}.` : ''}`
+    ? `- If they talk about something clearly related to a category, you may invite them. Then say MUST be that invitation, with the word "practice" and no other question ("You like cooking! Do you want to practice food words?"), and suggest_category is its id. If say doesn't invite, suggest_category MUST be "". Not after a "no".${declined.length ? ` Never suggest: ${declined.join(', ')}.` : ''}`
     : '- Don\'t suggest categories yet.'}
 ${pendingSuggestion ? `- You suggested "${pendingSuggestion}": if they say yes, set enter_category to it; if no, chat about something else.\n` : ''}- If they ask to practice a topic, set enter_category. Then celebrate and ask "Do you want to study something specific?" (if they named a subtopic, also set enter_subtopic and start it).`;
 }
