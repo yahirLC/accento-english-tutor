@@ -72,6 +72,16 @@ export const CONFIG = Object.freeze({
   /** Language used for speech recognition and for picking the TTS voice. */
   SPEECH_LANG: 'en-US',
 
+  /**
+   * Speech recognition stops after this much silence once the student has
+   * started talking. Beginners pause to think, so it's generous.
+   * The student can always tap "Terminar" to send sooner.
+   */
+  SPEECH_SILENCE_MS: 2500,
+
+  /** Hard limit for one spoken message. */
+  SPEECH_MAX_MS: 60000,
+
   /** Only the last N messages are sent to the model, to keep requests small. */
   MAX_HISTORY_MESSAGES: 16,
 

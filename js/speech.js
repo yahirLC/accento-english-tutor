@@ -37,11 +37,35 @@ const RECOGNITION_ERRORS = {
 
 /* ---------- Speech → text ---------- */
 
-let activeRecognition = null;
+/** The listening session in progress (null when not listening). */
+let activeSession = null;
+
+const joinText = (...parts) => parts.map((p) => p.trim()).filter(Boolean).join(' ');
 
 /**
- * Listens for one utterance.
- * @param {{ onInterim?: (text: string) => void }} [options]
+ * Some browsers (notably Chrome on Android) repeat the whole sentence in each
+ * new final result instead of only the new words. Merge without duplicating.
+ */
+function mergeFinal(previous, next) {
+  const a = previous.trim();
+  const b = next.trim();
+  if (!a) return b;
+  if (b.toLowerCase().startsWith(a.toLowerCase())) return b;
+  if (a.toLowerCase().endsWith(b.toLowerCase())) return a;
+  return joinText(a, b);
+}
+
+/**
+ * Listens until the student finishes speaking.
+ *
+ * Uses continuous recognition so short pauses don't cut the sentence. It ends when:
+ *   - the student taps "Terminar" (stopListening), or
+ *   - there has been SPEECH_SILENCE_MS of silence after they started talking, or
+ *   - SPEECH_MAX_MS have passed.
+ * If the browser closes the session on its own mid-sentence, it is restarted
+ * transparently and the text heard so far is kept.
+ *
+ * @param {{ onInterim?: (text: string) => void }} [options] receives the live transcript
  * @returns {Promise<{ transcript: string, confidence: number, alternatives: {transcript:string, confidence:number}[] }>}
  */
 export function listen({ onInterim } = {}) {
@@ -49,66 +73,127 @@ export function listen({ onInterim } = {}) {
   stopListening();
 
   return new Promise((resolve, reject) => {
-    const rec = new Recognition();
-    rec.lang = CONFIG.SPEECH_LANG;
-    rec.interimResults = true;
-    rec.continuous = false;
-    rec.maxAlternatives = 3;
-    activeRecognition = rec;
-
-    let finalResult = null;
+    const startedAt = Date.now();
+    let committed = '';      // final text from previous (restarted) recognition sessions
+    let sessionFinal = '';   // final text from the current session
+    let interim = '';
+    let lastAlternatives = [];
+    let confidences = [];
     let error = null;
-    let lastInterim = '';
+    let finished = false;
+    let silenceTimer = null;
+    let maxTimer = null;
+    let rec = null;
 
-    rec.onresult = (event) => {
-      let interim = '';
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i];
-        if (result.isFinal) {
-          finalResult = {
-            transcript: result[0].transcript.trim(),
-            confidence: result[0].confidence,
-            alternatives: Array.from(result, (alt) => ({ transcript: alt.transcript.trim(), confidence: alt.confidence })),
-          };
-        } else {
-          interim += result[0].transcript;
+    const heard = () => joinText(committed, sessionFinal, interim);
+
+    const session = {
+      /** Ends listening and settles the promise with what was heard. */
+      finish() {
+        if (finished) return;
+        finished = true;
+        clearTimeout(silenceTimer);
+        clearTimeout(maxTimer);
+        try { rec?.stop(); } catch { /* already stopped */ }
+        settle();
+      },
+    };
+    activeSession = session;
+
+    function settle() {
+      if (activeSession === session) activeSession = null;
+      const transcript = heard();
+      if (transcript) {
+        const confidence = confidences.length ? confidences.reduce((a, b) => a + b, 0) / confidences.length : 0;
+        // Alternatives: the full transcript first, then the browser's options for the last phrase.
+        resolve({ transcript, confidence, alternatives: [{ transcript, confidence }, ...lastAlternatives] });
+      } else {
+        reject(error || new SpeechError('NO_SPEECH'));
+      }
+    }
+
+    function armSilenceTimer() {
+      clearTimeout(silenceTimer);
+      silenceTimer = setTimeout(() => session.finish(), CONFIG.SPEECH_SILENCE_MS);
+    }
+
+    function startRecognition() {
+      rec = new Recognition();
+      rec.lang = CONFIG.SPEECH_LANG;
+      rec.interimResults = true;
+      rec.continuous = true;
+      rec.maxAlternatives = 3;
+      sessionFinal = '';
+      interim = '';
+
+      rec.onresult = (event) => {
+        // Rebuild this session's text from the full result list every time:
+        // robust against browsers that revise or repeat earlier results.
+        let finals = '';
+        let pending = '';
+        for (let i = 0; i < event.results.length; i++) {
+          const result = event.results[i];
+          if (result.isFinal) {
+            finals = mergeFinal(finals, result[0].transcript);
+            if (i >= event.resultIndex) {
+              if (result[0].confidence) confidences.push(result[0].confidence);
+              lastAlternatives = Array.from(result, (alt) => ({ transcript: alt.transcript.trim(), confidence: alt.confidence }));
+            }
+          } else {
+            pending += result[0].transcript;
+          }
         }
-      }
-      if (interim) {
-        lastInterim = interim.trim();
-        onInterim?.(lastInterim);
-      }
-    };
+        sessionFinal = finals;
+        interim = pending;
+        const text = heard();
+        if (text) {
+          onInterim?.(text);
+          armSilenceTimer(); // the student is still talking: wait for a real pause
+        }
+      };
 
-    rec.onerror = (event) => {
-      error = new SpeechError(RECOGNITION_ERRORS[event.error] || 'UNKNOWN', event.error);
-    };
+      rec.onerror = (event) => {
+        // "no-speech" after the student already said something is just a pause.
+        if (event.error === 'no-speech' && heard()) return;
+        error = new SpeechError(RECOGNITION_ERRORS[event.error] || 'UNKNOWN', event.error);
+      };
 
-    rec.onend = () => {
-      if (activeRecognition === rec) activeRecognition = null;
-      // If the user stopped manually mid-sentence, keep what we heard so far.
-      if (!finalResult && lastInterim) {
-        finalResult = { transcript: lastInterim, confidence: 0, alternatives: [{ transcript: lastInterim, confidence: 0 }] };
-      }
-      if (finalResult?.transcript) resolve(finalResult);
-      else reject(error || new SpeechError('NO_SPEECH'));
-    };
+      rec.onend = () => {
+        if (finished) return;
+        // Keep what this session recognized (including words still marked as interim).
+        committed = joinText(committed, sessionFinal, interim);
+        sessionFinal = '';
+        interim = '';
+        // The browser closed the session by itself. Restart if the student may still be talking.
+        const canRestart = !error && heard() && Date.now() - startedAt < CONFIG.SPEECH_MAX_MS;
+        if (canRestart) {
+          try {
+            startRecognition();
+            return;
+          } catch { /* fall through and finish */ }
+        }
+        session.finish();
+      };
 
-    try {
       rec.start();
+    }
+
+    maxTimer = setTimeout(() => session.finish(), CONFIG.SPEECH_MAX_MS);
+    try {
+      startRecognition();
     } catch (err) {
-      activeRecognition = null;
-      reject(new SpeechError('UNKNOWN', err.message));
+      error = new SpeechError('UNKNOWN', err.message);
+      session.finish();
     }
   });
 }
 
 /** Stops listening; the pending listen() promise settles with whatever was heard. */
 export function stopListening() {
-  activeRecognition?.stop();
+  activeSession?.finish();
 }
 
-export const isListening = () => Boolean(activeRecognition);
+export const isListening = () => Boolean(activeSession);
 
 /* ---------- Text → speech ---------- */
 
