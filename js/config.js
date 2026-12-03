@@ -25,6 +25,18 @@ export const CONFIG = Object.freeze({
   /** 'local' = API key stored in this browser · 'worker' = Cloudflare Worker proxy. */
   DEFAULT_BACKEND: 'local',
 
+  /** The mascot's name (used in prompts and the UI). */
+  MASCOT_NAME: 'Kiko',
+
+  /**
+   * If the student hasn't started answering this many ms after the mascot
+   * finishes speaking, show the Spanish translation and a suggested reply.
+   */
+  HINT_DELAY_MS: 8000,
+
+  /** The mascot only suggests a practice topic after this many student messages. */
+  MIN_TURNS_BEFORE_SUGGEST: 2,
+
   /** Text-to-speech rates for the two speed options. */
   SPEECH_RATES: Object.freeze({ slow: 0.75, normal: 1 }),
 

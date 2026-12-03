@@ -9,7 +9,7 @@
  */
 import { CONFIG } from './config.js';
 import { loadSettings, getApiKey } from './storage.js';
-import { buildSystemPrompt, SUMMARY_PROMPT } from './scenarios.js';
+import { SUMMARY_PROMPT } from './prompts.js';
 
 /* ---------- Errors ---------- */
 
@@ -28,13 +28,15 @@ export class AIError extends Error {
 
 /* ---------- JSON schemas (Gemini structured output) ---------- */
 
+const REPLY_STRING_FIELDS = ['say', 'say_es', 'suggested_reply', 'help_es', 'suggest_category', 'enter_category', 'enter_subtopic'];
+
 const CHAT_SCHEMA = {
   type: 'OBJECT',
   properties: {
-    say: { type: 'STRING' },
-    help_es: { type: 'STRING' },
+    ...Object.fromEntries(REPLY_STRING_FIELDS.map((f) => [f, { type: 'STRING' }])),
+    exit_topic: { type: 'BOOLEAN' },
   },
-  required: ['say', 'help_es'],
+  required: [...REPLY_STRING_FIELDS, 'exit_topic'],
 };
 
 const SUMMARY_SCHEMA = {
@@ -153,26 +155,48 @@ function parseJsonResponse(data) {
 /* ---------- Conversation ---------- */
 
 /**
- * @typedef {{ role: 'tutor'|'student', text: string, help?: string }} Message
+ * @typedef {{ say:string, say_es:string, suggested_reply:string, help_es:string,
+ *   suggest_category:string, enter_category:string, enter_subtopic:string, exit_topic:boolean }} TutorReply
+ * @typedef {{ role: 'tutor', reply: TutorReply } | { role: 'student', text: string, hidden?: boolean }} Message
+ *   hidden student messages are app events (e.g. "[The student selected ...]"): sent to the AI, never shown.
  */
 
+export const messageText = (m) => (m.role === 'tutor' ? m.reply.say : m.text);
+
 function toGeminiContents(messages) {
-  return messages.slice(-CONFIG.MAX_HISTORY_MESSAGES).map((m) => ({
-    role: m.role === 'tutor' ? 'model' : 'user',
+  const contents = [];
+  for (const m of messages.slice(-CONFIG.MAX_HISTORY_MESSAGES)) {
+    const role = m.role === 'tutor' ? 'model' : 'user';
     // Tutor turns are replayed in the same JSON shape the model is asked to produce.
-    parts: [{ text: m.role === 'tutor' ? JSON.stringify({ say: m.text, help_es: m.help || '' }) : m.text }],
-  }));
+    const text = m.role === 'tutor' ? JSON.stringify(m.reply) : m.text;
+    const last = contents.at(-1);
+    // Merge consecutive turns of the same role so roles always alternate.
+    if (last?.role === role) last.parts.push({ text });
+    else contents.push({ role, parts: [{ text }] });
+  }
+  // The conversation must start with a user turn.
+  if (contents[0]?.role !== 'user') contents.unshift({ role: 'user', parts: [{ text: '[The student opened the app.]' }] });
+  return contents;
+}
+
+/** Normalizes the model's JSON into a complete TutorReply. */
+export function normalizeReply(json) {
+  if (!json || typeof json !== 'object') throw new AIError('BAD_RESPONSE', 'Reply is not an object');
+  const reply = Object.fromEntries(REPLY_STRING_FIELDS.map((f) => [f, typeof json[f] === 'string' ? json[f].trim() : '']));
+  reply.exit_topic = json.exit_topic === true;
+  if (!reply.say) throw new AIError('BAD_RESPONSE', 'Empty reply', json);
+  return reply;
 }
 
 /**
- * Gets the tutor's next turn.
- * @param {object} scenario
+ * Gets the mascot's next turn.
+ * @param {string} systemPrompt prompt for the current mode (see prompts.js)
  * @param {Message[]} messages full conversation so far (ends with the student's message)
- * @returns {Promise<{ say: string, help: string }>}
+ * @returns {Promise<TutorReply>}
  */
-export async function tutorReply(scenario, messages) {
+export async function tutorReply(systemPrompt, messages) {
   const data = await send({
-    systemInstruction: { parts: [{ text: buildSystemPrompt(scenario) }] },
+    systemInstruction: { parts: [{ text: systemPrompt }] },
     contents: toGeminiContents(messages),
     generationConfig: {
       temperature: 0.8,
@@ -181,28 +205,28 @@ export async function tutorReply(scenario, messages) {
       responseSchema: CHAT_SCHEMA,
     },
   });
-
-  const json = parseJsonResponse(data);
-  const say = typeof json.say === 'string' ? json.say.trim() : '';
-  if (!say) throw new AIError('BAD_RESPONSE', 'Empty reply', json);
-  return { say, help: typeof json.help_es === 'string' ? json.help_es.trim() : '' };
+  return normalizeReply(parseJsonResponse(data));
 }
 
 /* ---------- Summary ---------- */
 
-function transcript(scenario, messages) {
-  const lines = messages.map((m) => `${m.role === 'tutor' ? 'TUTOR' : 'STUDENT'}: ${m.text}`);
-  return `Scenario: ${scenario.title} (tutor role: ${scenario.role})\n\n${lines.join('\n')}`;
+function transcript(topicsLabel, messages) {
+  const lines = messages
+    .filter((m) => !m.hidden)
+    .map((m) => `${m.role === 'tutor' ? 'TUTOR' : 'STUDENT'}: ${messageText(m)}`);
+  return `Topics practiced: ${topicsLabel}\n\n${lines.join('\n')}`;
 }
 
 /**
  * Asks Gemini for the end-of-session feedback and validates it.
+ * @param {string} topicsLabel e.g. "Free conversation; Food & drink > Ordering at a restaurant"
+ * @param {Message[]} messages
  * @returns {Promise<Summary>}
  */
-export async function summarize(scenario, messages) {
+export async function summarize(topicsLabel, messages) {
   const data = await send({
     systemInstruction: { parts: [{ text: SUMMARY_PROMPT }] },
-    contents: [{ role: 'user', parts: [{ text: transcript(scenario, messages) }] }],
+    contents: [{ role: 'user', parts: [{ text: transcript(topicsLabel, messages) }] }],
     generationConfig: {
       temperature: 0.3,
       maxOutputTokens: 4096,

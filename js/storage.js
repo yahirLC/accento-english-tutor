@@ -29,7 +29,9 @@ function writeJSON(key, value) {
 
 /* ---------- Settings ---------- */
 
-/** @typedef {{ backend: 'local'|'worker', workerUrl: string, speed: 'slow'|'normal' }} Settings */
+/**
+ * @typedef {{ backend: 'local'|'worker', workerUrl: string, speed: 'slow'|'normal', inputMode: 'voice'|'text' }} Settings
+ */
 
 /** @returns {Settings} */
 export function loadSettings() {
@@ -40,6 +42,7 @@ export function loadSettings() {
       ? saved.workerUrl
       : CONFIG.DEFAULT_WORKER_URL,
     speed: saved.speed === 'slow' ? 'slow' : 'normal',
+    inputMode: saved.inputMode === 'text' ? 'text' : 'voice',
   };
 }
 
@@ -67,7 +70,7 @@ export function setApiKey(key) {
 /**
  * Saves a finished session. Keeping the structured summary (not just text)
  * is what will make the "frequent mistakes" history easy to build later.
- * @param {{ scenarioId: string, date: string, summary: object }} session
+ * @param {{ date: string, topics: {categoryId:string, subtopicId:string|null}[], messages: object[], summary: object }} session
  */
 export function saveSession(session) {
   const sessions = readJSON(STORAGE_KEYS.sessions, []);

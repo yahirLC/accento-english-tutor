@@ -1,26 +1,31 @@
 # Accento 🎙️
 
 **Accento** is a voice-based AI English tutor for Spanish speakers at CEFR level **A1–A2**.
-The student picks a real-life situation, speaks English into the microphone, and has a short
-conversation with an AI character: a waiter, an interviewer, a shop assistant… When the conversation
-ends, Accento shows personal feedback: grammar corrections explained in Spanish, new vocabulary,
-more natural ways to say things, and a message of encouragement.
+The student just starts chatting in English with **Kiko**, a friendly little monster. There is no
+fixed topic. When the conversation touches a subject from the A1–A2 curriculum (food, family, travel…),
+Kiko invites the student to practice it. If they say yes, a panel with that category's subtopics
+opens and Kiko switches to focused practice, often as a role-play. When the session ends, Accento shows
+personal feedback: grammar corrections explained in Spanish, new vocabulary, more natural ways to say
+things, and a message of encouragement.
 
 > La interfaz está en español y la conversación en inglés.
 
 <!-- Screenshots: add images to docs/ and uncomment
-![Scenario picker](docs/home.png) ![Conversation](docs/chat.png) ![Summary](docs/summary.png)
+![Kiko](docs/kiko.png) ![Topic panel](docs/panel.png) ![Summary](docs/summary.png)
 -->
 
 ## Features
 
-- 5 scenarios: *Ordering food*, *Job interview*, *Introducing yourself*, *Asking for directions*, *Shopping*.
-- **Speech to text** with the browser's Web Speech API (`en-US`), showing what it hears live.
-- **Text to speech** with an English voice, a slow/normal speed toggle, and a replay button on every tutor message.
-- A tutor tuned for beginners: short sentences, one question at a time, and no interruptions to correct mistakes.
-- **Help in Spanish**: if the student writes in Spanish or taps *Ayuda*, the tutor explains briefly in Spanish (shown, not spoken) and encourages them to try again in English.
+- **Kiko, an animated SVG mascot** with moods for idle, listening, thinking, speaking and happy.
+- **Free conversation with topic detection.** Kiko suggests a category and the student answers with the *Sí / No* buttons or by voice. Categories the student declines are not suggested again.
+- **22 categories and ~100 subtopics** mapped from the A1–A2 curriculum ([docs/curriculum-a1-a2.md](docs/curriculum-a1-a2.md)).
+  The topic panel slides in on the right on desktop and opens as a bottom sheet on mobile.
+- **Speech bubble with word highlighting.** The word being spoken is underlined, karaoke style.
+- **Help when the student is stuck.** After 8 seconds without an answer, the Spanish translation and a suggested reply appear. Tapping the suggestion reads it aloud.
+- **Two input modes, writing or speaking**, with two large buttons. The app remembers the last mode used.
+- **Speech to text** with the Web Speech API (`en-US`), showing what it hears live. **Text to speech** with slow and normal speeds.
+- **Help in Spanish**: if the student writes in Spanish or taps *Ayuda*, Kiko explains briefly in Spanish (shown, not spoken).
 - **End-of-session summary** generated as structured JSON and validated before it is shown.
-- Mobile-first chat UI with a large microphone button that shows its state: *listening*, *thinking* or *speaking*.
 - Friendly error handling: no microphone, permission denied, unsupported browser (with a typing fallback), invalid API key, rate limit reached, network errors.
 - 100% free stack, with no frameworks and no build step.
 
@@ -38,14 +43,18 @@ more natural ways to say things, and a message of encouragement.
 
 ```
 accento/
-├── index.html          # App shell: home, chat and summary views + settings dialog
-├── css/styles.css      # Mobile-first styles
+├── index.html          # App shell: mascot stage, history, input, topic panel, summary, settings
+├── css/styles.css      # Mobile-first styles and mascot animations
+├── docs/
+│   └── curriculum-a1-a2.md  # A1–A2 curriculum map (source for curriculum.js)
 ├── js/
-│   ├── config.js       # ⚙️ Single place for the model name, URLs and storage keys
-│   ├── app.js          # State, views and UI events
-│   ├── speech.js       # SpeechRecognition + speechSynthesis wrappers
+│   ├── config.js       # ⚙️ Model name, URLs, mascot name, hint delay, storage keys
+│   ├── app.js          # Conversation flow, topic panel and UI events
+│   ├── curriculum.js   # 22 categories and their subtopics, as data
+│   ├── prompts.js      # System prompts per mode (free / category / subtopic) + summary prompt
+│   ├── mascot.js       # Kiko: SVG and mood switching
+│   ├── speech.js       # SpeechRecognition + speechSynthesis with word timing
 │   ├── gemini.js       # AI client: local key or Worker transport, JSON validation
-│   ├── scenarios.js    # Scenarios and prompts (add new scenarios here)
 │   └── storage.js      # localStorage: settings, API key, session history
 └── worker/             # Cloudflare Worker proxy (phase 2)
 ```
@@ -68,7 +77,7 @@ Then open **http://localhost:5173** in **Chrome or Edge**.
 1. Get a free API key at [Google AI Studio](https://aistudio.google.com/apikey).
 2. In Accento, open ⚙️ **Configuración**, choose **Mi propia API key (local)** and paste the key.
    It is stored only in your browser's `localStorage` and is never committed to the repo.
-3. Pick a scenario, allow microphone access, and start talking.
+3. Tap **¡Empezar a platicar!**, allow microphone access, and talk with Kiko. Or tap **Escribir** to type instead.
 
 > **Tip:** to test from your phone, use the deployed HTTPS version, or a tunnel such as
 > `npx localtunnel --port 5173`, because phones cannot reach `localhost` on your computer.
@@ -82,19 +91,32 @@ Everything configurable lives in [`js/config.js`](js/config.js):
 | `GEMINI_MODEL` | Gemini model ID. Defaults to the current free-tier Flash model. Change it here if Google releases a new one. |
 | `DEFAULT_BACKEND` | `'local'` (API key in the browser) or `'worker'` (Cloudflare proxy). |
 | `DEFAULT_WORKER_URL` | Worker URL used when no URL is set in the settings panel. |
+| `MASCOT_NAME` | The mascot's name, used in prompts and the UI. |
+| `HINT_DELAY_MS` | How long to wait before showing the translation and suggested reply (default 8000). |
+| `MIN_TURNS_BEFORE_SUGGEST` | Student messages needed before Kiko suggests a topic (default 2). |
 | `SPEECH_RATES` | TTS rates for the *slow* and *normal* speeds. |
 
-### Adding a scenario
+### Adding a topic
 
-Append an object to `SCENARIOS` in [`js/scenarios.js`](js/scenarios.js) with its `id`, `title`,
-`titleEs`, `emoji`, `level`, `role`, `setting`, `goals` and `opener`. The shared tutor rules
-(`TUTOR_RULES`) are applied automatically.
+Add a category, or a subtopic inside one, in [`js/curriculum.js`](js/curriculum.js). A subtopic needs
+an `id`, `title`, `titleEs`, `level` and `focus` (the language to practice). Add a `role` to turn it into
+a role-play. The prompts, the topic detection and the panel pick it up automatically.
 
 ## How the AI works
 
-- **Conversation.** Each request sends the scenario's system prompt plus the conversation history.
-  Gemini replies with JSON `{ "say": "...", "help_es": "..." }`. Only `say` is read aloud by the English voice.
-  `help_es` appears as a Spanish hint below the message.
+- **Three modes.** In *free* mode Kiko just chats and detects topics. In *category* mode it asks what to
+  study specifically. In *subtopic* mode it runs focused practice. Each mode has its own system prompt
+  in [`js/prompts.js`](js/prompts.js).
+- **One structured reply per turn.** Gemini returns:
+  ```json
+  { "say": "...", "say_es": "...", "suggested_reply": "...", "help_es": "...",
+    "suggest_category": "", "enter_category": "", "enter_subtopic": "", "exit_topic": false }
+  ```
+  Only `say` is spoken. `say_es` and `suggested_reply` power the delayed hint at no extra API cost.
+  The app validates every category and subtopic id against `curriculum.js` before acting on it,
+  so the AI cannot open a topic that doesn't exist.
+- **App events.** Choosing a topic in the panel sends a hidden message such as
+  `[The student selected the subtopic …]`. The AI receives it, but it is never shown and never included in the summary.
 - **Summary.** When the student taps **Terminar**, the transcript goes to a separate "teacher" prompt
   with a `responseSchema`. `validateSummary()` in `gemini.js` checks the structure, drops malformed items
   and removes "corrections" that are identical to the original sentence before anything is rendered.
@@ -105,15 +127,15 @@ _Coming in phase 2: GitHub Pages for the frontend and a Cloudflare Worker that k
 
 ## Roadmap
 
-The v1 design already prepares for these features:
+The current design already prepares for these features:
 
 - **Pronunciation practice.** `listen()` already returns every recognition alternative with its confidence,
   so a new mode can compare them word by word with a target phrase and highlight the words that were not recognized.
 - **Frequent-mistakes history.** Every finished session is saved in `localStorage` (`accento.sessions`)
-  with its structured summary, so grouping recurring mistakes is just a new view on top of `storage.js`.
-- **Teacher mode.** Scenarios are plain data with stable `id`s, and `?scenario=<id>` already opens a scenario
-  directly, so a teacher can share assignment links. Adding custom scenarios from a backend only requires
-  loading them into `SCENARIOS`.
+  with the topics practiced and the structured summary, so grouping recurring mistakes is just a new view on top of `storage.js`.
+- **Teacher mode.** Topics are plain data with stable `id`s, and `?topic=<category>` or
+  `?topic=<category>/<subtopic>` (e.g. `?topic=food-drink/restaurant`) already opens a topic directly,
+  so a teacher can share assignment links.
 
 ## Browser support
 

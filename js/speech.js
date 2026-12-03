@@ -137,27 +137,87 @@ function pickVoice() {
   return english.sort((a, b) => score(b) - score(a))[0];
 }
 
+/** Splits text into words with their character offsets: [{ start, end }]. */
+export function wordRanges(text) {
+  return Array.from(text.matchAll(/\S+/g), (m) => ({ start: m.index, end: m.index + m[0].length }));
+}
+
+/**
+ * Estimated word timings, used when the voice doesn't fire `boundary` events
+ * (e.g. Chrome's online "Google" voices). Roughly 13 characters per second at
+ * rate 1, plus a short pause after punctuation.
+ */
+function estimateTimeline(text, rate) {
+  const msPerChar = 75 / rate;
+  let t = 0;
+  return wordRanges(text).map(({ start, end }) => {
+    const at = t;
+    const word = text.slice(start, end);
+    t += (word.length + 1) * msPerChar + (/[.,!?;:]$/.test(word) ? 250 / rate : 0);
+    return { at, start, length: end - start };
+  });
+}
+
+// Chrome can garbage-collect an utterance mid-speech and never fire `end`; keep a reference.
+let currentUtterance = null;
+let fallbackTimers = [];
+
+function clearFallback() {
+  fallbackTimers.forEach(clearTimeout);
+  fallbackTimers = [];
+}
+
 /**
  * Reads text aloud in English. Resolves when it finishes (or is cancelled).
  * @param {string} text
- * @param {{ speed?: 'slow'|'normal' }} [options]
+ * @param {{ speed?: 'slow'|'normal', onWord?: (charIndex: number, charLength: number) => void }} [options]
+ *   onWord is called for each word as it is spoken, and with (-1, 0) at the end.
  */
-export function speak(text, { speed = 'normal' } = {}) {
+export function speak(text, { speed = 'normal', onWord } = {}) {
   if (!isSynthesisSupported() || !text) return Promise.resolve();
-  speechSynthesis.cancel();
+  stopSpeaking();
 
   return new Promise((resolve) => {
     const utterance = new SpeechSynthesisUtterance(text);
     const voice = pickVoice();
+    const rate = CONFIG.SPEECH_RATES[speed] ?? 1;
     if (voice) utterance.voice = voice;
     utterance.lang = voice?.lang || CONFIG.SPEECH_LANG;
-    utterance.rate = CONFIG.SPEECH_RATES[speed] ?? 1;
-    utterance.onend = resolve;
-    utterance.onerror = resolve; // never block the conversation on a TTS problem
+    utterance.rate = rate;
+    currentUtterance = utterance;
+
+    let realBoundaries = false;
+
+    utterance.onstart = () => {
+      if (!onWord) return;
+      // Start the estimated timeline; real boundary events cancel it as soon as they arrive.
+      fallbackTimers = estimateTimeline(text, rate).map(({ at, start, length }) =>
+        setTimeout(() => { if (!realBoundaries) onWord(start, length); }, at));
+    };
+
+    utterance.onboundary = (event) => {
+      if (!onWord || (event.name && event.name !== 'word')) return;
+      if (!realBoundaries) {
+        realBoundaries = true;
+        clearFallback();
+      }
+      const length = event.charLength || (text.slice(event.charIndex).match(/^\S+/)?.[0].length ?? 0);
+      onWord(event.charIndex, length);
+    };
+
+    const finish = () => {
+      clearFallback();
+      if (currentUtterance === utterance) currentUtterance = null;
+      onWord?.(-1, 0);
+      resolve();
+    };
+    utterance.onend = finish;
+    utterance.onerror = finish; // never block the conversation on a TTS problem
     speechSynthesis.speak(utterance);
   });
 }
 
 export function stopSpeaking() {
+  clearFallback();
   if (isSynthesisSupported()) speechSynthesis.cancel();
 }
